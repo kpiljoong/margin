@@ -4296,13 +4296,22 @@ function swatch(c) {
   return dot;
 }
 
+// A path in the workspace, from the root of the disk (the platform's separators).
+function fullPath(rel) {
+  const win = desktop?.platform === 'win32';
+  const root = String(S.info?.root || '').replace(/[\\/]+$/, '');
+  const p = `${root}/${rel}`;
+  return win ? p.replace(/\//g, '\\') : p;
+}
+
 function fileMenu(e, f) {
   contextMenu(e, [
     { label: 'Open', run: () => openFile(f.path) },
     f.note ? { label: 'Open to the side', key: `${MOD}click`, run: () => openFile(f.path, { side: true }) } : null,
     f.note ? { label: 'Copy [[link]]', run: () => navigator.clipboard.writeText(`[[${stem(f.path)}]]`).then(() => toast('Link copied')) } : null,
     f.note && isNote(f.path) ? { label: 'Open in the meeting room', run: () => openRoom(f.path) } : null,
-    { label: 'Copy path', run: () => navigator.clipboard.writeText(f.path).then(() => toast('Path copied')) },
+    { label: 'Copy path (in the workspace)', run: () => navigator.clipboard.writeText(f.path).then(() => toast(`Copied: ${f.path}`)) },
+    S.info?.root ? { label: 'Copy full path', run: () => { const p = fullPath(f.path); navigator.clipboard.writeText(p).then(() => toast(`Copied: ${p}`)); } } : null,
     revealItem(f.path),
     { label: isBookmarked(f.path) ? 'Remove bookmark' : 'Bookmark', run: () => toggleBookmark(f.path) },
     { label: 'Dired: its folder as text…', run: () => openDired(dirname(f.path), f.path) },
@@ -4326,6 +4335,8 @@ function folderMenu(e, dir) {
     { label: 'Start a lecture here…', run: () => startRoom('lecture', dir) },
     { label: 'Take notes here (meeting room)…', run: () => startRoom('note-taking', dir) },
     { label: 'New Mermaid diagram here…', run: () => newMermaidFile(dir) },
+    dir ? { label: 'Copy path (in the workspace)', run: () => navigator.clipboard.writeText(dir).then(() => toast(`Copied: ${dir}`)) } : null,
+    S.info?.root ? { label: 'Copy full path', run: () => { const p = dir ? fullPath(dir) : String(S.info.root); navigator.clipboard.writeText(p).then(() => toast(`Copied: ${p}`)); } } : null,
     revealItem(dir),
     { label: 'Dired: edit as text…', run: () => openDired(dir) },
     dir ? '-' : null,
