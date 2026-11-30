@@ -11468,7 +11468,7 @@ desktop?.onOpenNote?.(async (rel) => {
 function droppedToOpen(dt) {
   const items = [...(dt.items || [])].filter((i) => i.kind === 'file');
   if (!items.length || items.length !== dt.files.length) return null;
-  const ok = items.every((item, i) => item.webkitGetAsEntry?.()?.isDirectory || isNote(dt.files[i].name));
+  const ok = items.every((item, i) => item.webkitGetAsEntry?.()?.isDirectory || isNote(dt.files[i].name) || /\.canvas$/i.test(dt.files[i].name));
   return ok ? [...dt.files] : null;
 }
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');

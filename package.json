@@ -70,6 +70,14 @@
             ]
           },
           {
+            "CFBundleTypeName": "Canvas",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeExtensions": [
+              "canvas"
+            ]
+          },
+          {
             "CFBundleTypeName": "Folder",
             "CFBundleTypeRole": "Viewer",
             "LSHandlerRank": "Alternate",

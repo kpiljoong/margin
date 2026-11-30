@@ -381,6 +381,8 @@ async function openWorkspace(dir, { view = null, newWindow = false } = {}) {
 // A note opens inside a workspace: the one already open or a recent one that
 // contains it, otherwise the folder it sits in.
 const NOTE_FILE = /\.(md|markdown|mdx|txt)$/i;
+// A board or canvas opens in its workspace (or its folder): it isn't opened on its own.
+const CANVAS_FILE = /\.canvas$/i;
 const realpath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const within = (dir, file) => { const r = path.relative(dir, file); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
 
@@ -452,7 +454,8 @@ async function openPathNow(p, target) {
   // From outside (Finder, the Dock, another launch): a folder in a window of its own.
   if (st.isDirectory()) return !!(await openWorkspace(path.resolve(p), { newWindow: true }));
   if (st.isFile() && NOTE_FILE.test(p)) return openNote(p, target);
-  dialog.showErrorBox('Margin', `Margin opens folders and Markdown or text notes (.md, .markdown, .mdx, .txt).\n\n${p}`);
+  if (st.isFile() && CANVAS_FILE.test(p)) { const file = realpath(p); return openInWorkspace(file, workspaceFor(file)); }
+  dialog.showErrorBox('Margin', `Margin opens folders, Markdown or text notes (.md, .markdown, .mdx, .txt) and boards or canvases (.canvas).\n\n${p}`);
   return false;
 }
 
@@ -466,7 +469,7 @@ async function chooseFile() {
     title: 'Open a note',
     buttonLabel: 'Open',
     properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'mdx', 'txt'] }],
+    filters: [{ name: 'Notes and boards', extensions: ['md', 'markdown', 'mdx', 'txt', 'canvas'] }],
   });
   if (!r.canceled && r.filePaths.length) { await openPaths(r.filePaths); return anyInfo(); }
   return false;
