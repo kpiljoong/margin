@@ -34,6 +34,7 @@ function safeHref(url) {
 function inline(src) {
   const codes = [];
   let s = src.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, _t, c) => `\u0000${codes.push(c.trim()) - 1}\u0000`);
+  s = s.replace(/<!--[\s\S]*?-->/g, ''); // a comment in a line: not shown
   s = esc(s);
   // Generated tags are stashed so emphasis rules never touch URLs/attributes.
   const tags = [];
@@ -135,8 +136,9 @@ function renderBlocks(src, offset) {
   const lines = String(src).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
   const out = [];
   let i = 0;
-  if (offset === 0 && lines[0] === '---') {
-    const end = lines.indexOf('---', 1);
+  // Front matter: YAML between --- lines, or TOML between +++ (Hugo, Zola).
+  if (offset === 0 && (lines[0] === '---' || lines[0] === '+++')) {
+    const end = lines.indexOf(lines[0], 1);
     if (end > 0) {
       out.push(`<pre class="frontmatter">${esc(lines.slice(1, end).join('\n'))}</pre>`);
       i = end + 1;
@@ -160,6 +162,13 @@ function renderBlocks(src, offset) {
       const n = m[1].length;
       out.push(`<h${n} id="${esc(slug(m[2]))}" data-line="${i + offset}">${inline(m[2])}</h${n}>`);
       i++; continue;
+    }
+    // An HTML comment (a note to oneself, as a published page leaves it out): not shown.
+    if (/^\s{0,3}<!--/.test(line)) {
+      const first = i;
+      while (i < lines.length && !lines[i].includes('-->', i === first ? lines[i].indexOf('<!--') + 4 : 0)) i++;
+      i++;
+      continue;
     }
     if (HR_RE.test(line)) { out.push('<hr>'); i++; continue; }
     if (/^\s{0,3}>/.test(line)) {

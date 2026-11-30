@@ -52,13 +52,14 @@ export function highlightMarkdown(text) {
   const lines = text.split('\n');
   const out = new Array(lines.length);
   let fence = null;
-  let front = lines[0] === '---' || lines[0] === '\uFEFF---';
+  const fm = lines[0]?.replace(/^\uFEFF/, '');
+  let front = fm === '---' || fm === '+++';
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     let m;
     if (front) {
       out[i] = `<span class="md-fm">${esc(line)}</span>`;
-      if (i > 0 && /^(---|\.\.\.)\s*$/.test(line)) front = false;
+      if (i > 0 && (fm === '+++' ? /^\+\+\+\s*$/ : /^(---|\.\.\.)\s*$/).test(line)) front = false;
       continue;
     }
     if (fence) {

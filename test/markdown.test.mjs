@@ -37,3 +37,12 @@ test('a meeting\u2019s marks (#decision, #question\u2026): a small chip in the l
   assert.equal((html.match(/<ul>/g) || []).length, 2, 'the inner list stays inside');
   assert.ok(!html.includes('callout callout-'));
 });
+
+test('front matter in TOML (+++, Hugo) as well as YAML; an HTML comment, a block or in a line, not shown', () => {
+  const html = renderMarkdown("+++\ntitle = 'T'\n+++\n\n<!--\nnote to self\n- a list in it\n-->\n\n## Heading\n\n<!-- one line -->\nWords <!-- aside --> go on.\n\n`<!-- code -->`");
+  assert.match(html, /<pre class="frontmatter">title = &#39;T&#39;<\/pre>/);
+  assert.doesNotMatch(html, /note to self|a list in it|one line|aside|\+\+\+/);
+  assert.match(html, /<h2 id="heading"[^>]*>Heading<\/h2>/);
+  assert.match(html, /Words  go on\./);
+  assert.match(html, /<code>&lt;!-- code --&gt;<\/code>/);
+});
