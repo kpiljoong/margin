@@ -125,12 +125,47 @@ function curve(p1, s1, p2, s2) {
   const n2 = NORMAL[s2] || [0, 0];
   const c1 = [p1[0] + n1[0] * o, p1[1] + n1[1] * o];
   const c2 = [p2[0] + n2[0] * o, p2[1] + n2[1] * o];
-  return { p1, c1, c2, p2, d: `M${p1[0]},${p1[1]} C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0]},${p2[1]}` };
+  return { p1, c1, c2, p2, pts: [c1, c2], d: `M${p1[0]},${p1[1]} C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0]},${p2[1]}` };
 }
-const bez = (c, t) => {
+// An arrow bent by hand: through m, smoothly, in two pieces.
+function bentCurve(p1, s1, m, p2, s2) {
+  const n1 = NORMAL[s1] || [0, 0];
+  const n2 = NORMAL[s2] || [0, 0];
+  const o1 = Math.max(16, Math.min(100, Math.hypot(m[0] - p1[0], m[1] - p1[1]) * 0.4));
+  const o2 = Math.max(16, Math.min(100, Math.hypot(m[0] - p2[0], m[1] - p2[1]) * 0.4));
+  const q1 = [p1[0] + n1[0] * o1, p1[1] + n1[1] * o1];
+  const q2 = [p2[0] + n2[0] * o2, p2[1] + n2[1] * o2];
+  const len = Math.hypot(q2[0] - q1[0], q2[1] - q1[1]) || 1;
+  const t = [(q2[0] - q1[0]) / len, (q2[1] - q1[1]) / len];
+  const k = Math.min(Math.hypot(m[0] - q1[0], m[1] - q1[1]), Math.hypot(m[0] - q2[0], m[1] - q2[1])) * 0.45;
+  const a = [m[0] - t[0] * k, m[1] - t[1] * k];
+  const b = [m[0] + t[0] * k, m[1] + t[1] * k];
+  const segs = [{ p1, c1: q1, c2: a, p2: m }, { p1: m, c1: b, c2: q2, p2 }];
+  const f = (q) => `${q[0]},${q[1]}`;
+  return { p1, p2, segs, pts: [q1, a, m, b, q2], d: `M${f(p1)} C${f(q1)} ${f(a)} ${f(m)} C${f(b)} ${f(q2)} ${f(p2)}` };
+}
+const bez1 = (c, t) => {
   const u = 1 - t;
   return [0, 1].map((i) => u * u * u * c.p1[i] + 3 * u * u * t * c.c1[i] + 3 * u * t * t * c.c2[i] + t * t * t * c.p2[i]);
 };
+const bez = (c, t) => (c.segs ? (t < 0.5 ? bez1(c.segs[0], t * 2) : bez1(c.segs[1], t * 2 - 1)) : bez1(c, t));
+const centre = (n) => [n.x + n.width / 2, n.y + n.height / 2];
+// Where a bent arrow goes through: kept as an offset from between its boxes,
+// so that it moves with them.
+const bendAt = (ed, a, b) => { const p = centre(a); const q = centre(b); return [(p[0] + q[0]) / 2 + ed.bend[0], (p[1] + q[1]) / 2 + ed.bend[1]]; };
+const isBent = (ed) => Array.isArray(ed.bend) && ed.bend.length === 2 && ed.bend.every(Number.isFinite);
+// The curve of an arrow between two boxes.
+function arrowCurve(d, ed, a, b) {
+  if (isBent(ed)) {
+    const m = bendAt(ed, a, b);
+    const at = { x: m[0], y: m[1], width: 0, height: 0 };
+    const s1 = sidesFor(a, at)[0];
+    const s2 = sidesFor(b, at)[0];
+    return bentCurve(sidePoint(a, s1), s1, m, sidePoint(b, s2), s2);
+  }
+  const [s1, s2] = edgeSides(d, ed, a, b);
+  return curve(sidePoint(a, s1), s1, sidePoint(b, s2), s2);
+}
 function arrowHead(tip, from, size = 11) {
   let dx = tip[0] - from[0];
   let dy = tip[1] - from[1];
@@ -145,8 +180,7 @@ const edgeOf = (d, ed) => {
   const a = d.nodes.find((n) => n.id === ed.fromNode);
   const b = d.nodes.find((n) => n.id === ed.toNode);
   if (!a || !b) return null;
-  const [s1, s2] = edgeSides(d, ed, a, b);
-  return curve(sidePoint(a, s1), s1, sidePoint(b, s2), s2);
+  return arrowCurve(d, ed, a, b);
 };
 
 // ---- the picture of a board (copied as an image, shown in a note)
@@ -223,7 +257,7 @@ export function boardSvg(d, pal, ids = null, images = null) {
   let x2 = Math.max(...nodes.map((n) => n.x + n.width));
   let y2 = Math.max(...nodes.map((n) => n.y + n.height));
   const curves = new Map(edges.map((e) => [e, edgeOf(d, e)]));
-  for (const c of curves.values()) for (const p of [c.c1, c.c2]) { x1 = Math.min(x1, p[0]); y1 = Math.min(y1, p[1]); x2 = Math.max(x2, p[0]); y2 = Math.max(y2, p[1]); }
+  for (const c of curves.values()) for (const p of c.pts) { x1 = Math.min(x1, p[0]); y1 = Math.min(y1, p[1]); x2 = Math.max(x2, p[0]); y2 = Math.max(y2, p[1]); }
   const PAD = 28;
   x1 -= PAD; y1 -= PAD; x2 += PAD; y2 += PAD;
   const width = Math.ceil(x2 - x1);
@@ -260,7 +294,8 @@ export function boardSvg(d, pal, ids = null, images = null) {
     const tx = al === 'left' ? n.x + pad : al === 'right' ? n.x + n.width - pad : n.x + n.width / 2;
     const anchor = al === 'left' ? 'start' : al === 'right' ? 'end' : 'middle';
     const top = shape === 'sticky' ? n.y + 12 : n.y + (n.height - lines.length * LINE) / 2;
-    const fill = n.type === 'text' ? pal.fg : pal.fgDim;
+    const c = colorOf(n.color);
+    const fill = n.type !== 'text' ? pal.fgDim : shape === 'text' && c ? mix(c, pal.fg, 0.8) : pal.fg;
     return `<text font-size="${FONT}" fill="${fill}" text-anchor="${anchor}">${lines.map((l, i) => `<tspan x="${tx}" y="${top + i * LINE + LINE * 0.74}">${esc(l) || ' '}</tspan>`).join('')}</text>`;
   };
   for (const n of nodes.filter((x) => x.type === 'group')) out.push(shapeSvg(n), wordsSvg(n));
@@ -381,7 +416,8 @@ export class Board {
     for (const e of this.d.edges) {
       const a = this.node(e.fromNode);
       const b = this.node(e.toNode);
-      if (a && b) [e.fromSide, e.toSide] = edgeSides(this.d, e, a, b);
+      if (!a || !b) continue;
+      if (isBent(e)) { const m = bendAt(e, a, b); const at = { x: m[0], y: m[1], width: 0, height: 0 }; [e.fromSide, e.toSide] = [sidesFor(a, at)[0], sidesFor(b, at)[0]]; } else [e.fromSide, e.toSide] = edgeSides(this.d, e, a, b);
     }
   }
   // A change: kept for ⌘Z, drawn, saved.
@@ -567,14 +603,22 @@ export class Board {
       const a = ed.from || this.node(ed.fromNode);
       const b = ed.to || this.node(ed.toNode);
       if (!a || !b) continue;
-      const [s1, s2] = ed.sides || edgeSides(this.d, ed, a, b);
-      const c = curve(sidePoint(a, s1), s1, ed.point || sidePoint(b, s2), ed.point ? null : s2);
+      let c;
+      if (ed.temp) {
+        const [s1, s2] = ed.sides || edgeSides(this.d, ed, a, b);
+        c = curve(sidePoint(a, s1), s1, ed.point || sidePoint(b, s2), ed.point ? null : s2);
+      } else c = arrowCurve(this.d, ed, a, b);
       const col = colorOf(ed.color);
       const pc = ed.id ? this.presentEdgeClass(ed) : '';
       const g = svg('g', { class: `board-edge${ed.id && ed.id === this.selEdge ? ' board-sel' : ''}${ed.dash ? ' board-dash' : ''}${ed.temp ? ' board-temp' : ''}${pc ? ` ${pc}` : ''}` });
       if (col) g.style.setProperty('--board-c', col);
       if (ed.id) g.dataset.id = ed.id;
       g.append(svg('path', { class: 'board-edge-hit', d: c.d }), svg('path', { class: 'board-edge-line', d: c.d }));
+      // The selected arrow: a point to bend it by (on its middle).
+      if (ed.id && ed.id === this.selEdge && !this.presenting) {
+        const m = bez(c, 0.5);
+        g.append(svg('circle', { class: `board-edge-bend${isBent(ed) ? ' board-bent' : ''}`, cx: m[0], cy: m[1], r: 6 }));
+      }
       if ((ed.toEnd ?? 'arrow') === 'arrow') g.append(svg('path', { class: 'board-edge-head', d: arrowHead(c.p2, bez(c, 0.92)) }));
       if (ed.fromEnd === 'arrow') g.append(svg('path', { class: 'board-edge-head', d: arrowHead(c.p1, bez(c, 0.08)) }));
       parts.push(g);
@@ -689,6 +733,7 @@ export class Board {
         ['⌥⇧T', 'the selected boxes (or all) put in order along their arrows'],
         ['Paste, drop', 'a picture on the board (in assets/)'],
         ['On an arrow', 'A heads · L dashed · Enter or double-click: its words'],
+        ['Its middle point', 'dragged: the arrow bends through it (around what is in the way) · clicked twice: straight again'],
         ['⌥ drag · ⌘D', 'a copy'],
         ['⌥⇧C', 'copy as an image (the selected boxes, or all)'],
         ['⌥P', 'present, from the selected box along the arrows'],
@@ -953,6 +998,8 @@ export class Board {
       f.x = round(Math.min(...its.map((n) => n.x)) - f.width - 24);
       f.y = round(Math.min(...its.map((n) => n.y)));
     }
+    // (Put in order, an arrow runs as it's laid out: bent by hand no more.)
+    for (const e of edges) delete e.ed.bend;
     for (const e of edges) {
       const keep = { label: e.ed.label, both: e.ed.fromEnd === 'arrow' && (e.ed.toEnd ?? 'arrow') !== 'none', none: e.ed.toEnd === 'none' && e.ed.fromEnd !== 'arrow' };
       const [a, b] = [boxes[e.from], boxes[e.to]];
@@ -1431,6 +1478,19 @@ export class Board {
       this.begin();
       this.mode = { kind: 'move', lead: n, alt: e.altKey, ids: moving, start: new Map([...moving].map((id) => { const x = this.node(id); return [id, [x.x, x.y]]; })) };
       this.render();
+    } else if (t.classList.contains('board-edge-bend')) {
+      // Its point: dragged, the arrow bends through it; a second click soon, straight again.
+      const ed = this.d.edges.find((x) => x.id === t.closest('.board-edge')?.dataset.id);
+      if (!ed) return;
+      const again = this.bendClick?.id === ed.id && performance.now() - this.bendClick.at < 450;
+      this.bendClick = again ? null : { id: ed.id, at: performance.now() };
+      if (again) {
+        this.draggedAt = performance.now(); // (and the double-click that follows is not its words)
+        if (isBent(ed)) { this.begin(); delete ed.bend; this.end(); }
+        return;
+      }
+      this.begin();
+      this.mode = { kind: 'bend', ed };
     } else if (t.closest?.('.board-edge') || t.classList.contains('board-label')) {
       const id = (t.closest('.board-edge') || t).dataset.id;
       // A second click soon on the same arrow: its words. (Not the browser's
@@ -1484,6 +1544,16 @@ export class Board {
       this.drawEdges();
       return;
     }
+    if (m.kind === 'bend') {
+      const a = this.node(m.ed.fromNode);
+      const b = this.node(m.ed.toNode);
+      if (!a || !b) return;
+      const p = centre(a);
+      const q = centre(b);
+      m.ed.bend = [round(at[0] - (p[0] + q[0]) / 2), round(at[1] - (p[1] + q[1]) / 2)];
+      this.drawEdges();
+      return;
+    }
     if (m.kind === 'resize') {
       m.n.width = Math.max(40, round(m.w + dx));
       m.n.height = Math.max(30, round(m.h + dy));
@@ -1517,7 +1587,7 @@ export class Board {
     try { this.el.releasePointerCapture(e.pointerId); } catch { /* not captured */ }
     if (m && this.moved) this.draggedAt = performance.now();
     if (!m) return;
-    if (m.kind === 'move' || m.kind === 'resize') { this.end(); return; }
+    if (m.kind === 'move' || m.kind === 'resize' || m.kind === 'bend') { this.end(); return; }
     if (m.kind === 'box' || m.kind === 'pan') { this.render(); return; }
     if (m.kind === 'link') {
       for (const x of this.els.values()) x.classList.remove('board-drop');

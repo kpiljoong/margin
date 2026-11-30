@@ -2400,6 +2400,8 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 .board-sticky { --board-c: #d9a400; }
 .board-sticky .board-shape > * { fill: color-mix(in srgb, var(--board-c) 34%, var(--bg)); stroke: none; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .18)); }
 .board-node.board-text > .board-shape { display: none; }
+/* Words alone, coloured: the words are (a little toward the text's colour, to read on either theme). */
+.board-text.board-colored .board-words { color: color-mix(in srgb, var(--board-c) 80%, var(--fg)); }
 .board-group { z-index: 0; align-items: flex-start; justify-content: flex-start; }
 .board-group .board-shape > * { fill: color-mix(in srgb, var(--board-c) 6%, transparent); stroke-dasharray: 6 4; }
 .board-group .board-words { font-weight: 600; color: var(--fg-dim); padding: 6px 10px; text-align: left; }
@@ -2439,6 +2441,8 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 .board-edge.board-sel { outline: none; }
 .board-edge.board-sel .board-edge-line, .board-edge.board-sel .board-edge-head { stroke: var(--accent); }
 .board-edge.board-sel .board-edge-head { fill: var(--accent); }
+.board-edge-bend { fill: var(--bg); stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: all; cursor: move; }
+.board-edge-bend.board-bent { fill: var(--accent); }
 .board-temp .board-edge-line { stroke: var(--accent); stroke-dasharray: 5 4; }
 .board-temp .board-edge-head { fill: var(--accent); stroke: var(--accent); }
 .board-label { position: absolute; transform: translate(-50%, -50%); padding: 1px 7px; border-radius: 4px; background: var(--bg); color: var(--fg); font-size: 13px;
