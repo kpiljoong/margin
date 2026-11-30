@@ -70,11 +70,12 @@
             ]
           },
           {
-            "CFBundleTypeName": "Canvas",
+            "CFBundleTypeName": "Canvas or Drawing",
             "CFBundleTypeRole": "Editor",
             "LSHandlerRank": "Alternate",
             "CFBundleTypeExtensions": [
-              "canvas"
+              "canvas",
+              "excalidraw"
             ]
           },
           {
