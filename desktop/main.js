@@ -386,11 +386,37 @@ const CANVAS_FILE = /\.(canvas|excalidraw|excalidraw\.md)$/i;
 const realpath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const within = (dir, file) => { const r = path.relative(dir, file); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
 
-function workspaceFor(file) {
+function knownWorkspaceFor(file) {
   const open = [...views].map((v) => v.root).filter((r) => r && within(realpath(r), file)).sort((a, b) => b.length - a.length)[0];
   if (open) return open;
-  const known = config.recent.map(realpath).filter((r) => within(r, file)).sort((a, b) => b.length - a.length)[0];
-  return known || path.dirname(file);
+  return config.recent.map(realpath).filter((r) => within(r, file)).sort((a, b) => b.length - a.length)[0] || null;
+}
+const workspaceFor = (file) => knownWorkspaceFor(file) || path.dirname(file);
+
+// Any other file: a picture opens as one, in its workspace (or its folder); one
+// of text as a note does; anything else in the app it belongs to, and in the
+// files of its workspace if it has one.
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i;
+const MAX_TEXT_BYTES = 2 * 1024 * 1024; // as the server opens
+function isText(file, size) {
+  if (size > MAX_TEXT_BYTES) return false;
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(Math.min(size, 65536));
+    fs.readSync(fd, buf, 0, buf.length, 0);
+    return !buf.includes(0);
+  } catch { return false; } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+async function openOther(p, st, target) {
+  const file = realpath(p);
+  if (IMAGE_FILE.test(file)) return openInWorkspace(file, workspaceFor(file), 'image');
+  if (isText(file, st.size)) return openNote(file, target);
+  const root = knownWorkspaceFor(file);
+  if (root) await openInWorkspace(file, root, 'reveal');
+  const err = await shell.openPath(file);
+  if (err && !root) { dialog.showErrorBox('Margin', `No app opens this file:\n${file}\n\n${err}`); return false; }
+  return true;
 }
 
 // A note opens in the window of its folder; one outside every open folder,
@@ -428,11 +454,11 @@ async function openLoose(v, file) {
 }
 const looseFile = (v, rel) => v?.loose?.get(/^:outside\/([a-z0-9]+)\//.exec(String(rel))?.[1]) || null;
 
-async function openInWorkspace(file, root) {
+async function openInWorkspace(file, root, how = '') {
   const v = viewByRoot(root) || (await openWorkspace(root, { newWindow: true }));
   if (!v) return false;
-  app.addRecentDocument(file);
-  v.win.webContents.send('desktop:open-note', path.relative(v.info.root, file).split(path.sep).join('/'));
+  if (how !== 'reveal') app.addRecentDocument(file);
+  v.win.webContents.send('desktop:open-note', path.relative(v.info.root, file).split(path.sep).join('/'), how);
   if (v.win.isMinimized()) v.win.restore();
   v.win.focus();
   return true;
@@ -455,7 +481,8 @@ async function openPathNow(p, target) {
   if (st.isDirectory()) return !!(await openWorkspace(path.resolve(p), { newWindow: true }));
   if (st.isFile() && CANVAS_FILE.test(p)) { const file = realpath(p); return openInWorkspace(file, workspaceFor(file)); }
   if (st.isFile() && NOTE_FILE.test(p)) return openNote(p, target);
-  dialog.showErrorBox('Margin', `Margin opens folders, Markdown or text notes (.md, .markdown, .mdx, .txt) boards or canvases (.canvas) and drawings (.excalidraw).\n\n${p}`);
+  if (st.isFile()) return openOther(p, st, target);
+  dialog.showErrorBox('Margin', `Margin opens folders and files.\n\n${p}`);
   return false;
 }
 
@@ -469,7 +496,7 @@ async function chooseFile() {
     title: 'Open a note',
     buttonLabel: 'Open',
     properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'Notes and boards', extensions: ['md', 'markdown', 'mdx', 'txt', 'canvas', 'excalidraw'] }],
+    filters: [{ name: 'Notes, boards and drawings', extensions: ['md', 'markdown', 'mdx', 'txt', 'canvas', 'excalidraw'] }, { name: 'All files', extensions: ['*'] }],
   });
   if (!r.canceled && r.filePaths.length) { await openPaths(r.filePaths); return anyInfo(); }
   return false;

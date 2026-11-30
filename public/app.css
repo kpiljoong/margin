@@ -2449,6 +2449,7 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 /* The bar, the help, the first words. */
 .board-bar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 8px;
   background: var(--bg-2); border: 1px solid var(--border); box-shadow: 0 2px 10px rgba(0, 0, 0, .15); z-index: 5; }
+.tree-row.tree-row-shown { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .board-bar-tip { position: absolute; top: calc(100% + 6px); max-width: 320px; width: max-content; padding: 4px 8px; border-radius: 5px; background: var(--bg-3); color: var(--fg);
   border: 1px solid var(--border); font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .2); }
 .board-tool { min-width: 30px; height: 28px; border: 0; border-radius: 5px; background: none; color: var(--fg-dim); font-size: 15px; padding: 0 6px; }

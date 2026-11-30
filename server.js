@@ -189,7 +189,7 @@ const looseOf = (relPath) => {
 if (process.send) {
   process.on('message', (m) => {
     if (m?.type !== 'loose' || typeof m.id !== 'string' || !/^[a-z0-9]{6,32}$/.test(m.id)) return;
-    if (typeof m.path !== 'string' || !path.isAbsolute(m.path) || !NOTE_EXT.has(extOf(m.path))) return;
+    if (typeof m.path !== 'string' || !path.isAbsolute(m.path)) return; // (any file of text: the app has looked)
     LOOSE.set(m.id, m.path);
     process.send({ type: 'loose-ok', id: m.id });
   });

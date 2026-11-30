@@ -11455,20 +11455,33 @@ desktop?.onCommand?.(runCommand);
 // workspace-relative paths, possibly before boot() has finished.
 let booted;
 const bootDone = new Promise((resolve) => { booted = resolve; });
-desktop?.onOpenNote?.(async (rel) => {
+desktop?.onOpenNote?.(async (rel, how) => {
   await bootDone;
   if (!isLoose(rel) && !S.files.some((f) => f.path === rel)) await loadTree();
+  if (how === 'image') { openImage(rel); render(); return; }
+  if (how === 'reveal') { revealFile(rel); return; }
   await openFile(rel);
   render();
 });
+// A file Margin doesn't show, opened in its own app: shown among the files.
+function revealFile(rel) {
+  for (let d = dirname(rel); d; d = dirname(d)) S.expanded.add(d);
+  render();
+  const row = [...document.querySelectorAll('#sidebar .tree-row[data-path]')].find((r) => r.dataset.path === rel);
+  if (!row) { toast(`Opened in its own app: ${rel}`); return; }
+  row.scrollIntoView({ block: 'center' });
+  row.classList.add('tree-row-shown');
+  setTimeout(() => row.classList.remove('tree-row-shown'), 2400);
+}
 
-// Dropping notes or folders from Finder/Explorer opens them. Other files
-// dropped on a note are attached (editor.js); anywhere else they're ignored
-// instead of replacing the page.
-function droppedToOpen(dt) {
+// Dropping files or folders from Finder/Explorer opens them (main.js decides
+// how). Other files dropped on a note are attached (editor.js), and on a board,
+// a desk or the drawer they're added there.
+function droppedToOpen(dt, onNote = false) {
   const items = [...(dt.items || [])].filter((i) => i.kind === 'file');
   if (!items.length || items.length !== dt.files.length) return null;
-  const ok = items.every((item, i) => item.webkitGetAsEntry?.()?.isDirectory || isNote(dt.files[i].name) || /\.(canvas|excalidraw)$/i.test(dt.files[i].name));
+  // (On a note's text, a board, a desk, the drawer or a drawing, other files are added to it.)
+  const ok = items.every((item, i) => item.webkitGetAsEntry?.()?.isDirectory || isNote(dt.files[i].name) || /\.(canvas|excalidraw)$/i.test(dt.files[i].name) || !onNote);
   return ok ? [...dt.files] : null;
 }
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
@@ -11479,7 +11492,7 @@ window.addEventListener('dragover', (e) => {
 });
 window.addEventListener('drop', (e) => {
   if (!hasFiles(e)) return;
-  const files = desktop?.openDropped && droppedToOpen(e.dataTransfer);
+  const files = desktop?.openDropped && droppedToOpen(e.dataTransfer, !!e.target.closest?.('.ed-input, .board, .desk, .drawer, .excalidraw'));
   if (files) { e.preventDefault(); e.stopPropagation(); desktop.openDropped(files); return; }
   if (!e.target.closest?.('.ed-input')) e.preventDefault();
 }, true);

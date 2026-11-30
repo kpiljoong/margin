@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('agentNotesDesktop', {
   openFile: () => ipcRenderer.send('desktop:open-file'),
   // File objects from a drop; only real files from the OS have a path.
   openDropped: (files) => ipcRenderer.send('desktop:open-paths', [...files].map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
-  onOpenNote: (cb) => ipcRenderer.on('desktop:open-note', (_e, rel) => cb(String(rel))),
+  onOpenNote: (cb) => ipcRenderer.on('desktop:open-note', (_e, rel, how) => cb(String(rel), String(how || ''))),
   // A note opened on its own (":outside/…", outside the workspace): its folder
   // opened as a workspace, or the note shown in Finder / Explorer.
   openLooseFolder: (rel) => ipcRenderer.send('desktop:loose-folder', String(rel)),
