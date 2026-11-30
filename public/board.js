@@ -33,8 +33,10 @@ const SHAPES = [
 const SHAPE_KEYS = Object.fromEntries(SHAPES.map(([id, , k]) => [k.toLowerCase(), id]));
 const SHAPE_CODES = Object.fromEntries(SHAPES.map(([id, , k]) => [`Key${k}`, id]));
 // JSON Canvas's six colours, as Obsidian shows them.
-const COLORS = { 1: '#e5484d', 2: '#f08c2b', 3: '#d9a400', 4: '#2f9e5c', 5: '#1597b8', 6: '#8e5bd0' };
+const COLORS = { 1: '#e5484d', 2: '#f08c2b', 3: '#f5c518', 4: '#2f9e5c', 5: '#1597b8', 6: '#8e5bd0' };
 const STICKY = '#d9a400';
+// How much of its colour a box is filled with: yellow over a dark page goes olive, so less of it.
+const fillShare = (c) => (c === COLORS[3] ? 0.08 : 0.16);
 const SIZE = { rect: [170, 70], ellipse: [170, 80], diamond: [190, 100], sticky: [180, 140], text: [170, 40] };
 const GAP = 80;
 const SNAP = 6; // px on screen
@@ -233,7 +235,7 @@ export function boardSvg(d, pal, ids = null, images = null) {
     const shape = shapeOf(n);
     const c = colorOf(n.color);
     const stroke = shape === 'sticky' ? 'none' : c || pal.fgDim;
-    const fill = shape === 'sticky' ? mix(c || STICKY, pal.bg, 0.34) : shape === 'group' ? mix(c || pal.fgDim, pal.bg, 0.06) : c ? mix(c, pal.bg, 0.16) : pal.bg2;
+    const fill = shape === 'sticky' ? mix(c || STICKY, pal.bg, 0.34) : shape === 'group' ? mix(c || pal.fgDim, pal.bg, 0.06) : c ? mix(c, pal.bg, fillShare(c)) : pal.bg2;
     const attrs = `fill="${fill}" stroke="${stroke}" stroke-width="1.6"${shape === 'group' ? ' stroke-dasharray="6 4"' : ''}`;
     const { x, y, width: w, height: h } = n;
     if (shape === 'text') return '';
@@ -530,6 +532,7 @@ export class Board {
     e.style.width = `${n.width}px`;
     e.style.height = `${n.height}px`;
     if (c) e.style.setProperty('--board-c', c); else e.style.removeProperty('--board-c');
+    if (c) e.style.setProperty('--board-fill', `${fillShare(c) * 100}%`); else e.style.removeProperty('--board-fill');
     // The outline, drawn to the box's size.
     const w = n.width;
     const h = n.height;
@@ -633,6 +636,19 @@ export class Board {
       button('?', 'Keys', () => this.toggleHelp()));
     bar.addEventListener('pointerdown', (e) => e.stopPropagation());
     bar.addEventListener('dblclick', (e) => e.stopPropagation());
+    // What a button does, and its keys, at once under it (a title waits a second or so).
+    const tip = el('div', 'board-bar-tip');
+    for (const b of bar.querySelectorAll('[title]')) { b.dataset.boardTip = b.title; b.removeAttribute('title'); }
+    bar.addEventListener('pointerover', (e) => {
+      const b = e.target.closest('[data-board-tip]');
+      if (!b) { tip.remove(); return; }
+      tip.textContent = b.dataset.boardTip;
+      bar.append(tip);
+      const left = b.offsetLeft + b.offsetWidth / 2 - tip.offsetWidth / 2;
+      tip.style.left = `${Math.max(0, Math.min(left, bar.clientWidth - tip.offsetWidth))}px`;
+    });
+    bar.addEventListener('pointerleave', () => tip.remove());
+    bar.addEventListener('click', () => tip.remove());
     return bar;
   }
   paintBar() {

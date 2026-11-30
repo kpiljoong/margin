@@ -2396,7 +2396,7 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 .board-node { --board-c: var(--fg-dim); position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
 .board-shape { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .board-shape > * { fill: var(--bg-2); stroke: var(--board-c); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
-.board-colored .board-shape > * { fill: color-mix(in srgb, var(--board-c) 16%, var(--bg)); }
+.board-colored .board-shape > * { fill: color-mix(in srgb, var(--board-c) var(--board-fill, 16%), var(--bg)); }
 .board-sticky { --board-c: #d9a400; }
 .board-sticky .board-shape > * { fill: color-mix(in srgb, var(--board-c) 34%, var(--bg)); stroke: none; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .18)); }
 .board-node.board-text > .board-shape { display: none; }
@@ -2449,6 +2449,8 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 /* The bar, the help, the first words. */
 .board-bar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 8px;
   background: var(--bg-2); border: 1px solid var(--border); box-shadow: 0 2px 10px rgba(0, 0, 0, .15); z-index: 5; }
+.board-bar-tip { position: absolute; top: calc(100% + 6px); max-width: 320px; width: max-content; padding: 4px 8px; border-radius: 5px; background: var(--bg-3); color: var(--fg);
+  border: 1px solid var(--border); font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .2); }
 .board-tool { min-width: 30px; height: 28px; border: 0; border-radius: 5px; background: none; color: var(--fg-dim); font-size: 15px; padding: 0 6px; }
 .board-tool:hover { background: var(--bg-hover); color: var(--fg); }
 .board-tool.board-on { background: var(--bg-3); color: var(--accent); }
