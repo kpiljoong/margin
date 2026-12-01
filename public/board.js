@@ -433,6 +433,18 @@ export class Board {
     this.onChange(text);
   }
   // Before a change made bit by bit (a drag, writing): the state to go back to.
+  // Bending an arrow from where its middle is now (the point or its words
+  // under the pointer don't jump to it).
+  bendMode(ed) {
+    const a = this.node(ed.fromNode);
+    const b = this.node(ed.toNode);
+    if (!a || !b) return null;
+    const m = bez(arrowCurve(this.d, ed, a, b), 0.5);
+    const p = centre(a);
+    const q = centre(b);
+    return { kind: 'bend', ed, from: [m[0] - (p[0] + q[0]) / 2, m[1] - (p[1] + q[1]) / 2] };
+  }
+
   begin() { this.before = this.last; }
   end() {
     if (this.before == null) return;
@@ -733,7 +745,7 @@ export class Board {
         ['⌥⇧T', 'the selected boxes (or all) put in order along their arrows'],
         ['Paste, drop', 'a picture on the board (in assets/)'],
         ['On an arrow', 'A heads · L dashed · Enter or double-click: its words'],
-        ['Its middle point', 'dragged: the arrow bends through it (around what is in the way) · clicked twice: straight again'],
+        ['Its middle point (or its words)', 'dragged: the arrow bends through it (around what is in the way) · clicked twice: straight again'],
         ['⌥ drag · ⌘D', 'a copy'],
         ['⌥⇧C', 'copy as an image (the selected boxes, or all)'],
         ['⌥P', 'present, from the selected box along the arrows'],
@@ -1490,7 +1502,7 @@ export class Board {
         return;
       }
       this.begin();
-      this.mode = { kind: 'bend', ed };
+      this.mode = this.bendMode(ed);
     } else if (t.closest?.('.board-edge') || t.classList.contains('board-label')) {
       const id = (t.closest('.board-edge') || t).dataset.id;
       // A second click soon on the same arrow: its words. (Not the browser's
@@ -1501,7 +1513,10 @@ export class Board {
       this.selEdge = id;
       this.sel = new Set();
       this.mode = null;
-      if (again) { const ed = this.d.edges.find((x) => x.id === id); if (ed) this.editEdge(ed); return; }
+      const ed = this.d.edges.find((x) => x.id === id);
+      if (again) { if (ed) this.editEdge(ed); return; }
+      // Its words, dragged: the arrow bends (they are on its middle point).
+      if (ed && t.classList.contains('board-label') && !t.classList.contains('board-label-edit')) { this.begin(); this.mode = this.bendMode(ed); }
       this.render();
       return;
     } else {
@@ -1545,12 +1560,7 @@ export class Board {
       return;
     }
     if (m.kind === 'bend') {
-      const a = this.node(m.ed.fromNode);
-      const b = this.node(m.ed.toNode);
-      if (!a || !b) return;
-      const p = centre(a);
-      const q = centre(b);
-      m.ed.bend = [round(at[0] - (p[0] + q[0]) / 2), round(at[1] - (p[1] + q[1]) / 2)];
+      m.ed.bend = [round(m.from[0] + dx), round(m.from[1] + dy)];
       this.drawEdges();
       return;
     }
