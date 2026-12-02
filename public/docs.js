@@ -92,6 +92,7 @@ const DOCS = {
   'Editor: toggle syntax highlighting': 'Colours for Markdown in the editor, or plain text.',
   'Editor: toggle autosave': 'Whether notes are saved as you write.',
   'Editor: toggle spellcheck': 'Whether misspelt words are underlined.',
+  'Editor: toggle line numbers': 'Line numbers beside the lines of a note in the editor (also in Settings).',
   'Editor: bigger text': 'The editor’s text a point bigger.',
   'Interface: bigger': 'The whole app a step bigger (menus, panels, the review) — the editor’s text keeps its own size. ⌘/Ctrl =.',
   'Interface: smaller': 'The whole app a step smaller — the editor’s text keeps its own size. ⌘/Ctrl −.',

@@ -461,6 +461,9 @@ input[type=checkbox] { accent-color: var(--accent); }
 .mnote.recall.k-done, .mnote.recall.k-decided, .mnote.recall.k-answers { --r: var(--ok); } .mnote.recall.k-before { --r: var(--warn); } .mnote.recall.k-asked { --r: var(--accent-2); } .mnote.recall.k-related { --r: var(--fg-dim); } .mnote.recall.k-think { --r: var(--accent); } .mnote.recall:is(.k-think-todo, .k-think-against, .k-think-risk), .think-more:is(.k-think-todo, .k-think-against, .k-think-risk) { --r: var(--warn); }
 .mnote.recall.k-dev { --r: var(--accent-2); } .mnote.recall:is(.k-dev-against, .k-dev-question) { --r: var(--warn); } .mnote.recall.k-dev-sharper { --r: var(--accent); }
 .recall-says.whole { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.recall-says.says-open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.recall-says:is(.says-cut, .says-open) { cursor: pointer; }
+.recall-says.says-cut:not(.says-open):hover { text-decoration: underline dotted color-mix(in srgb, var(--fg) 40%, transparent); text-underline-offset: 3px; }
 .dev-gone { font: 11.5px/1.35 var(--sans); color: var(--warn); margin: 2px 0 3px; }
 .mnote.dev-changed { opacity: .8; }
 .dev-thread { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
@@ -559,6 +562,10 @@ input[type=checkbox] { accent-color: var(--accent); }
 .ed-find-layer mark { color: transparent; background: color-mix(in srgb, var(--warn) 38%, transparent); border-radius: 2px; }
 .ed-find-layer mark.cur { background: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 1px var(--accent); }
 .ed-probe { visibility: hidden; z-index: -1; }
+.ed-gutter { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.ed-gutter[hidden] { display: none; }
+.ed-num { position: absolute; right: 0; font: 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--fg-faint); opacity: .7; text-align: right; white-space: nowrap; }
+.ed-num.ed-num-cur { color: var(--fg-dim); opacity: 1; }
 .ed-layer::-webkit-scrollbar, .ed-input::-webkit-scrollbar, .preview::-webkit-scrollbar, .panel-body::-webkit-scrollbar, .review::-webkit-scrollbar { width: 10px; height: 10px; }
 .ed-layer::-webkit-scrollbar-thumb, .ed-input::-webkit-scrollbar-thumb, .preview::-webkit-scrollbar-thumb, .panel-body::-webkit-scrollbar-thumb, .review::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg-faint) 35%, transparent); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
 .ed-layer::-webkit-scrollbar-track, .ed-input::-webkit-scrollbar-track { background: transparent; }
@@ -2373,6 +2380,11 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 
 /* The margin folded (editor.js _fold): the text keeps its width; a mark at the end of each line with cards opens them over the text below it. */
 .ed.with-notes.notes-folded .ed-layer, .ed.with-notes.notes-folded .ed-input { padding-left: 24px; padding-right: 40px; }
+/* Room for them on the left (four digits): after the other paddings of the text. */
+.ed.ed-numbered :is(.ed-layer, .ed-input) { padding-left: max(56px, calc((100% - var(--line-width, 760px)) / 2)); }
+.mode-split .ed.ed-numbered :is(.ed-layer, .ed-input) { padding-left: 56px; }
+.ed.with-notes.ed-numbered :is(.ed-layer, .ed-input) { padding-left: max(56px, calc((100% - var(--line-width, 760px) - var(--notes-w) - 30px) / 2)); }
+.ed.with-notes.notes-folded.ed-numbered :is(.ed-layer, .ed-input) { padding-left: 56px; }
 .ed.notes-folded .ed-notes { right: 36px; width: min(calc(var(--notes-w) + 80px), calc(100% - 72px)); }
 .ed.notes-folded .mnote { box-shadow: 0 8px 24px -8px rgb(0 0 0 / .45); background: color-mix(in srgb, var(--r, var(--pen-me)) 8%, var(--bg)); }
 .ed.notes-folded .ed-headline { display: none; top: 30px; right: 36px; width: min(calc(var(--notes-w) + 80px), calc(100% - 72px)); }

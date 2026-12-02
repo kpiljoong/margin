@@ -168,10 +168,34 @@ export class MarkdownEditor {
     this.el = h('div', 'ed');
     this.curLine = h('div', 'ed-curline');
     this.curLine.hidden = true;
+    this.gutter = h('div', 'ed-gutter'); // line numbers (setLineNumbers)
+    this.gutter.hidden = true;
     this.notesCol = h('div', 'ed-notes');
     this.anchorCol = h('div', 'ed-anchors');
-    this.el.append(this.curLine, this.findLayer, this.hlLayer, this.ta, this.anchorCol, this.notesCol, this.popup, this.findBar);
+    this.el.append(this.gutter, this.curLine, this.findLayer, this.hlLayer, this.ta, this.anchorCol, this.notesCol, this.popup, this.findBar);
     this.el.addEventListener('wheel', (e) => this._marginWheel(e), { passive: false });
+    // A card's words cut short (three lines, then …): a click shows all of
+    // them, another cuts them short again; the cards below make room.
+    const cut = (t) => t?.closest?.('.recall-says:not(.whole)');
+    this._saysOpen = new Set(); // (their words: open again when the cards are made again)
+    this.notesCol.addEventListener('pointerover', (e) => {
+      const t = cut(e.target);
+      if (!t || t.classList.contains('says-open')) return;
+      const clipped = t.scrollHeight > t.clientHeight + 1;
+      t.classList.toggle('says-cut', clipped);
+      t.title = clipped ? 'Click: all of it' : '';
+    });
+    this.notesCol.addEventListener('click', (e) => {
+      const t = cut(e.target);
+      if (!t || !(t.classList.contains('says-cut') || t.classList.contains('says-open'))) return;
+      if (getSelection()?.toString()) return; // words being selected
+      e.stopPropagation();
+      const open = !t.classList.contains('says-open');
+      t.classList.toggle('says-open', open);
+      if (open) this._saysOpen.add(t.textContent); else this._saysOpen.delete(t.textContent);
+      t.title = open ? 'Click: shorter again' : 'Click: all of it';
+      this._placeNotes();
+    });
 
     this.ta.addEventListener('input', (e) => { this._foldAway(); this._changed(e); });
     this.ta.addEventListener('beforeinput', (e) => {
@@ -254,10 +278,57 @@ export class MarkdownEditor {
   get scrollHeight() { return this.ta.scrollHeight; }
   get clientHeight() { return this.ta.clientHeight; }
 
-  setOptions({ highlight, spellcheck } = {}) {
+  setOptions({ highlight, spellcheck, lineNumbers } = {}) {
     if (highlight !== undefined) this.highlightOn = highlight;
     if (spellcheck !== undefined) this.ta.spellcheck = spellcheck;
+    if (lineNumbers !== undefined) this.setLineNumbers(lineNumbers);
     this._render();
+  }
+
+  // ---------------- line numbers: beside each line of the note (a wrapped
+  // one, on its first row), the caret's brighter; only the lines in view.
+  setLineNumbers(on) {
+    on = !!on;
+    if (on === !!this.numbersOn) return;
+    this.numbersOn = on;
+    this.el.classList.toggle('ed-numbered', on);
+    this.gutter.hidden = !on;
+    if (!on) this.gutter.replaceChildren();
+    this._lineOffsetCache = null;
+    this._numbersSoon();
+  }
+
+  _numbersSoon() {
+    if (!this.numbersOn || this._numbersTimer) return;
+    // A long note lays its lines out again after each change: not each frame.
+    const big = this.ta.value.length > 150_000;
+    const run = () => { this._numbersTimer = 0; this._numbers(); };
+    this._numbersTimer = setTimeout(run, big ? 150 : 0);
+  }
+
+  _numbers() {
+    if (!this.numbersOn || !this.el.isConnected) return;
+    const offs = this._lineOffsets();
+    const pad = this._padTop();
+    const y = this.ta.scrollTop;
+    const lh = this.lineHeight();
+    const bottom = y + this.ta.clientHeight;
+    let lo = 0;
+    let hi = offs.length - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (offs[m] + pad <= y - lh) lo = m; else hi = m - 1; }
+    const head = this._headLines();
+    const cur = this._lineOf(this.ta.selectionStart);
+    const left = parseFloat(getComputedStyle(this.ta).paddingLeft) || 0;
+    this.gutter.style.width = `${Math.max(0, left - 14)}px`;
+    const rows = [];
+    for (let k = lo; k < offs.length && offs[k] + pad < bottom; k++) {
+      const n = h('div', `ed-num${k === cur ? ' ed-num-cur' : ''}`, String(head + k + 1));
+      n.style.top = `${offs[k] + pad - y}px`;
+      n.style.height = `${lh}px`;
+      n.style.lineHeight = `${lh}px`;
+      rows.push(n);
+    }
+    this.gutter.replaceChildren(...rows);
   }
 
   lineHeight() { return parseFloat(getComputedStyle(this.ta).lineHeight) || 22; }
@@ -530,6 +601,7 @@ export class MarkdownEditor {
   }
 
   _syncScroll() {
+    this._numbersSoon();
     this.hlLayer.scrollTop = this.ta.scrollTop;
     this.findLayer.scrollTop = this.ta.scrollTop;
     if (this.lockLayer) this.lockLayer.scrollTop = this.ta.scrollTop;
@@ -728,6 +800,7 @@ export class MarkdownEditor {
   }
 
   _placeCurLine() {
+    this._numbersSoon();
     if (this.curLine.hidden || !this.el.isConnected) return;
     const v = this.ta.value;
     const s = this.ta.selectionStart;
@@ -771,6 +844,7 @@ export class MarkdownEditor {
     // remembered cards keeps it: the text you write doesn't move as cards come and go.
     this.el.classList.toggle('with-notes', notes.length > 0 || !!this._head || this.el.classList.contains('live') || this.el.classList.contains('keep-notes'));
     this.notesCol.replaceChildren(...notes.map((n) => n.el));
+    if (this._saysOpen.size) for (const t of this.notesCol.querySelectorAll('.recall-says:not(.whole)')) if (this._saysOpen.has(t.textContent)) t.classList.add('says-open');
     this._renderFind();
     this._placeNotes();
   }

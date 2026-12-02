@@ -271,7 +271,7 @@ const DEFAULT_SETTINGS = {
   // The interface's size in % (the desktop app; a browser has its own zoom). Windows' type looks smaller.
   uiScale: window.agentNotesDesktop?.platform === 'win32' ? 110 : 100,
   accent: '', systemLight: 'paper', systemDark: 'midnight',
-  autosave: true, highlight: true, spellcheck: false, sidebarWidth: 260,
+  autosave: true, highlight: true, spellcheck: false, lineNumbers: false, sidebarWidth: 260,
   // Emacs keys in the editor (emacs.js), and where M-q wraps.
   emacsKeys: false, fillColumn: 70,
   // Labs: off until turned on in Settings.
@@ -363,7 +363,7 @@ function applySettings() {
   const hand = MARGIN_FONTS[st.marginFont]?.stack;
   for (const v of ['--hand', '--hand-me']) { if (hand) r.setProperty(v, hand); else r.removeProperty(v); }
   for (const t of S.tabs) if (t.editor && t.comments) drawNotes(t);
-  for (const t of S.tabs) t.editor?.setOptions({ highlight: st.highlight, spellcheck: st.spellcheck });
+  for (const t of S.tabs) t.editor?.setOptions({ highlight: st.highlight, spellcheck: st.spellcheck, lineNumbers: !!st.lineNumbers });
   emacs.on = !!st.emacsKeys;
   emacs.fillColumn = Number(st.fillColumn) || 70;
   // Diagrams are drawn in theme colours.
@@ -1991,7 +1991,7 @@ function editorFor(tab) {
     onNarrow: () => { if (activeTab() === tab) renderStatus(); },
   });
   ed.value = tab.content;
-  ed.setOptions({ highlight: S.settings.highlight, spellcheck: S.settings.spellcheck });
+  ed.setOptions({ highlight: S.settings.highlight, spellcheck: S.settings.spellcheck, lineNumbers: !!S.settings.lineNumbers });
   ed.setCurrentLine(!!S.meeting);
   tab.editor = ed;
   if (isNote(tab.path)) loadComments(tab);
@@ -3679,6 +3679,7 @@ const COMMANDS = [
   ['Editor: toggle syntax highlighting', () => setSetting('highlight', !S.settings.highlight)],
   ['Editor: toggle autosave', () => { setSetting('autosave', !S.settings.autosave); toast(`Autosave ${S.settings.autosave ? 'on' : 'off'}`); }],
   ['Editor: toggle spellcheck', () => setSetting('spellcheck', !S.settings.spellcheck)],
+  ['Editor: toggle line numbers', () => setSetting('lineNumbers', !S.settings.lineNumbers)],
   ...(desktop?.setZoom ? [['Interface: bigger', () => uiScaleBy(1)], ['Interface: smaller', () => uiScaleBy(-1)], ['Interface: actual size', () => setSetting('uiScale', 100)]] : []),
   ['Editor: bigger text', () => setSetting('fontSize', Math.min(24, S.settings.fontSize + 1))],
   ['Editor: smaller text', () => setSetting('fontSize', Math.max(11, S.settings.fontSize - 1))],
@@ -4216,6 +4217,7 @@ function openSettings({ keys = false, live = false } = {}) {
         toggle('autosave', 'Autosave', 'Save shortly after you stop typing. Conflicts with outside edits are never overwritten.'),
         toggle('highlight', 'Markdown syntax colors', 'Color headings, emphasis, links and code while editing.'),
         toggle('spellcheck', 'Spellcheck', 'Uses the system dictionary; nothing is sent anywhere.'),
+        toggle('lineNumbers', 'Line numbers', 'Beside each line of a note, in the editor (a long line that wraps: on its first row).'),
         toggle('emacsKeys', 'Emacs keys in the editor', isMac
           ? '⌃ and ⌥ keys move, mark, kill and yank as in Emacs, with ⌃X, ⌃U and registers (ESC then a key is ⌥ and the key). ⌥ then no longer types special characters in notes.'
           : 'Ctrl and Alt keys move, mark, kill and yank as in Emacs, with Ctrl+X, Ctrl+U and registers. Ctrl+C, Ctrl+V and Ctrl+Z still copy, paste and undo; Ctrl+X is Emacs’s (cut: Ctrl+W).'),
