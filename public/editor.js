@@ -197,7 +197,7 @@ export class MarkdownEditor {
       this._placeNotes();
     });
 
-    this.ta.addEventListener('input', (e) => { this._foldAway(); this._changed(e); });
+    this.ta.addEventListener('input', (e) => { this._foldAway(); this._changed(e); this._keepRoom(); });
     this.ta.addEventListener('beforeinput', (e) => {
       if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); if (e.inputType === 'historyUndo') this.undo(); else this.redo(); return; }
       if (!this.busy) this._selBefore = [this.ta.selectionStart, this.ta.selectionEnd];
@@ -205,8 +205,12 @@ export class MarkdownEditor {
     this.ta.addEventListener('beforeinput', (e) => this._multiInput(e));
     this.ta.addEventListener('mousedown', () => { this._foldAway(); this._clearMulti(); this._closeStep(); this.emacs.mouse(); if (this.query) this._queryDone(); });
     this.ta.addEventListener('compositionstart', () => { this._clearMulti(); this._selBefore = [this.ta.selectionStart, this.ta.selectionEnd]; });
-    this.ta.addEventListener('scroll', () => this._syncScroll());
+    this.ta.addEventListener('scroll', () => { this._roomBelow(); this._syncScroll(); });
     this.ta.addEventListener('keydown', (e) => {
+      // Typing (or moving) down past the bottom: the text box shows the
+      // caret's line at the very edge; a few lines more go up (_roomBelow).
+      if (!['PageDown', 'PageUp', 'Home', 'End'].includes(e.key) && !(e.metaKey && /^Arrow/.test(e.key))) this._typed = { at: performance.now(), top: this.ta.scrollTop };
+      else this._typed = null;
       this.handlingKey = true;
       try { this._keydown(e); } finally { this.handlingKey = false; }
       // Not the key that started recording a macro (⌃X ( ).
@@ -215,7 +219,7 @@ export class MarkdownEditor {
     });
     this.ta.addEventListener('keyup', () => { this._placeCurLine(); this._anchors(); this.onCursor(); });
     this.ta.addEventListener('click', () => { this._closePopup(); this._placeCurLine(); this._anchors(); this.onCursor(); });
-    this.ta.addEventListener('selectionchange', () => { this._placeCurLine(); this._anchors(); });
+    this.ta.addEventListener('selectionchange', () => { this._placeCurLine(); this._anchors(); this._keepRoom(); });
     this.ta.addEventListener('blur', () => setTimeout(() => {
       if (document.activeElement === this.ta) return;
       this._closePopup();
@@ -598,6 +602,60 @@ export class MarkdownEditor {
       pos = b;
     }
     this.findLayer.innerHTML = `${html}${esc(text.slice(pos))}\n `;
+  }
+
+  // Room under the line being written: after a key, the caret's line stays
+  // three lines (or a quarter of the height) above the bottom, the text
+  // going up as it comes near. Where it is comes from the coloured copy of
+  // the text (the same lines); without one (plain, suggesting), _roomBelow.
+  _keepRoom() {
+    const t = this._typed;
+    if (!t || performance.now() - t.at > 250 || this.track || this.el.classList.contains('plain')) return;
+    if (this.ta.selectionStart !== this.ta.selectionEnd || !this.el.isConnected) return;
+    const top = this._layerTop(this.ta.selectionEnd);
+    if (top == null) return;
+    const lh = this.lineHeight();
+    const room = Math.min(lh * 3, this.ta.clientHeight / 4);
+    const below = this.ta.scrollTop + this.ta.clientHeight - (top + lh);
+    // (Not a caret far out of view: that was a jump, shown as the browser shows it.)
+    if (below < room && below > -lh * 2) this.ta.scrollTop += room - below;
+  }
+
+  // How far down the text a place is (from its top, as scrollTop counts),
+  // in the coloured copy of the text.
+  _layerTop(pos) {
+    const w = document.createTreeWalker(this.hlLayer, NodeFilter.SHOW_TEXT);
+    const r = document.createRange();
+    let left = pos;
+    let at = null; // the text node and place in it
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (left < n.data.length || (left === n.data.length && !at && left > 0 && n.data[left - 1] !== '\n')) { at = [n, left]; break; }
+      left -= n.data.length;
+    }
+    if (!at) return null;
+    const [n, k] = at;
+    // The caret's place; on an empty line it has no box: the letter after it
+    // (a line's end, then; the copy always ends with one more).
+    r.setStart(n, k);
+    r.setEnd(n, k);
+    let rect = r.getClientRects()[0];
+    if (!rect?.height && k < n.data.length) { r.setEnd(n, k + 1); rect = r.getClientRects()[0]; }
+    if (!rect?.height) return null;
+    return rect.top - this.hlLayer.getBoundingClientRect().top + this.hlLayer.scrollTop;
+  }
+
+  // Without the copy: when a key made the text scroll down (its caret's
+  // line had gone under the bottom), it scrolls on a few lines.
+  _roomBelow() {
+    const t = this._typed;
+    if (!this.track && !this.el.classList.contains('plain')) return;
+    if (!t || performance.now() - t.at > 250 || this.ta.scrollTop <= t.top) return;
+    this._typed = null;
+    // (Only the text following the caret a line or so: not a page, ⌃V, M->.)
+    const lh = this.lineHeight();
+    if (this.ta.scrollTop - t.top > lh * 3) return;
+    const room = Math.min(lh * 4, this.ta.clientHeight / 4);
+    this.ta.scrollTop += room;
   }
 
   _syncScroll() {
