@@ -4220,7 +4220,7 @@ function openSettings({ keys = false, live = false } = {}) {
         toggle('lineNumbers', 'Line numbers', 'Beside each line of a note, in the editor (a long line that wraps: on its first row).'),
         toggle('emacsKeys', 'Emacs keys in the editor', isMac
           ? '⌃ and ⌥ keys move, mark, kill and yank as in Emacs, with ⌃X, ⌃U and registers (ESC then a key is ⌥ and the key). ⌥ then no longer types special characters in notes.'
-          : 'Ctrl and Alt keys move, mark, kill and yank as in Emacs, with Ctrl+X, Ctrl+U and registers. Ctrl+C, Ctrl+V and Ctrl+Z still copy, paste and undo; Ctrl+X is Emacs’s (cut: Ctrl+W).'),
+          : 'Ctrl and Alt keys move, mark, kill and yank as in Emacs, with Ctrl+X, Ctrl+U and registers. Ctrl+C copies what is selected (with nothing selected, it opens Margin’s keys), Ctrl+V and Ctrl+Z still paste and undo; Ctrl+X is Emacs’s (cut: Ctrl+W). A right click copies and pastes too.'),
         toggle('recall', 'The margin remembers', 'Beside a to-do, a question, a decision or a line about one: what your other notes already say about it (the same to-do open or ticked there, a question asked or decided before, a decision made before); beside a paragraph, the paragraphs of other notes about the same. Read on this device; nothing is sent.'),
         toggle('recallModel', 'The margin understands (a local model)', 'Paragraphs meet the ones about the same thing in other words or another language, not only in the same words. A small multilingual model reads them on this device: your notes are never sent. Turning it on downloads it once (149 MB) and reads your notes in the background (about 400 MB of memory while on; the first time, with many notes, two more copies of the model read along for a while, about 900 MB more).', () => { embedTurn(); openSettings(); }),
         S.settings.recallModel ? modelBox() : null,
@@ -8907,7 +8907,9 @@ function emacsAppKey(e) {
   if (!emacs.on || e.metaKey || e.shiftKey || e.defaultPrevented) return null;
   if (e.target.closest?.('input, textarea, select, [contenteditable="true"]') && !e.target.closest('.ed')) return null;
   if (e.altKey && !e.ctrlKey && e.code === 'KeyX') return 'palette';
-  if (e.ctrlKey && !e.altKey && e.code === 'KeyC' && !String(window.getSelection?.() || '')) return 'leader';
+  const t = e.target;
+  const picked = String(window.getSelection?.() || '') || (typeof t.selectionStart === 'number' && t.selectionStart !== t.selectionEnd);
+  if (e.ctrlKey && !e.altKey && e.code === 'KeyC' && !picked) return 'leader';
   return null;
 }
 function appKeydown(e) {

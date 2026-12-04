@@ -294,6 +294,18 @@ function createWindow(root = null) {
     if (!view.info || !url.startsWith(view.info.origin)) { e.preventDefault(); openExternally(url); }
   });
 
+  // A right click on text: cut, copy, paste (a menu of the app's own, where
+  // there is one, is the page's: it takes the click before this).
+  win.webContents.on('context-menu', (_e, p) => {
+    const f = p.editFlags || {};
+    const picked = !!p.selectionText;
+    if (!p.isEditable && !picked) return;
+    const items = p.isEditable
+      ? [{ role: 'cut', enabled: !!f.canCut && picked }, { role: 'copy', enabled: !!f.canCopy && picked }, { role: 'paste', enabled: !!f.canPaste }, { type: 'separator' }, { role: 'selectAll' }]
+      : [{ role: 'copy', enabled: picked }, { role: 'selectAll' }];
+    Menu.buildFromTemplate(items).popup({ window: win });
+  });
+
   // The web UI blocks unload when tabs have unsaved edits; ask natively.
   win.webContents.on('will-prevent-unload', (e) => {
     const choice = dialog.showMessageBoxSync(win, {

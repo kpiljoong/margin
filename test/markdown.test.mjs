@@ -46,3 +46,9 @@ test('front matter in TOML (+++, Hugo) as well as YAML; an HTML comment, a block
   assert.match(html, /Words  go on\./);
   assert.match(html, /<code>&lt;!-- code --&gt;<\/code>/);
 });
+
+test('bold and italic go on over the lines of a paragraph, its hard breaks kept', () => {
+  const html = renderMarkdown('**One.  \nTwo.  \nThree.**\n\n*a\nb*');
+  assert.match(html, /<strong>One\.<br> Two\.<br> Three\.<\/strong>/);
+  assert.match(html, /<em>a b<\/em>/);
+});

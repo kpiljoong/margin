@@ -800,6 +800,8 @@ export class EmacsKeys {
     }
     let cmd = name && KEYS[name];
     if (name === 'C-v' && !isMac) cmd = null;
+    // Windows, Linux: ⌃C with text selected copies (the leader: with nothing selected).
+    if (name === 'C-c' && !isMac && this.ta.selectionStart !== this.ta.selectionEnd) cmd = null;
     if (cmd === 'meta-prefix' && this.ed.find.open) cmd = null;
     if (!cmd && this.active && name in ARROWS) cmd = ARROWS[name];
     if (!cmd) {

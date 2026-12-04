@@ -199,7 +199,10 @@ function renderBlocks(src, offset) {
     const at = i;
     const buf = [lines[i++]];
     while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i])) buf.push(lines[i++]);
-    out.push(`<p data-line="${at + offset}">${buf.map((l) => inline(l.trim()) + (/ {2,}$/.test(l) ? '<br>' : '')).join(' ')}</p>`);
+    // Its lines read as one (bold or a link can go on over a line's end);
+    // two spaces at a line's end: a line break there.
+    const para = buf.map((l, k) => l.trim() + (k < buf.length - 1 && / {2,}$/.test(l) ? '\u0002' : '')).join('\n');
+    out.push(`<p data-line="${at + offset}">${inline(para).replace(/\u0002\n/g, '<br> ').replace(/\n/g, ' ')}</p>`);
   }
   return out.join('\n');
 }
