@@ -16,6 +16,7 @@ const { picturesIn, pictureSize, hiddenIn } = require('./lib/pictures');
 const { lockRanges, lockedHunks, drawerText, drawerScraps, addedLines } = require('./lib/beside');
 const { liveMargin, projectOf, testLine } = require('./lib/live');
 const { fileStat } = require('./lib/filestat');
+const { runsDirFor } = require('./lib/netdrive');
 const { watchTree } = require('./lib/watch');
 const { deskMargin, textLang } = require('./lib/desk');
 const { OutsideStore, Seen, changedWhileAway } = require('./lib/outside');
@@ -70,7 +71,9 @@ const ROOT = fs.realpathSync(path.resolve(opts.workspace || process.cwd()));
 if (!fs.statSync(ROOT).isDirectory()) { console.error(`Not a directory: ${ROOT}`); process.exit(1); }
 
 const DATA_DIR = path.join(ROOT, '.agent-notes');
-const RUNS_DIR = path.join(DATA_DIR, 'runs');
+// The runs: in the workspace, unless it is on a network drive (lib/netdrive.js).
+const RUNS = runsDirFor(ROOT, DATA_DIR);
+const RUNS_DIR = RUNS.dir;
 const TOKEN = crypto.randomBytes(24).toString('hex');
 const RUN_TIMEOUT_MS = 20 * 60 * 1000;
 
@@ -261,6 +264,7 @@ function readText(abs) {
 }
 
 function ensureDataDir() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.mkdirSync(RUNS_DIR, { recursive: true });
   // Runs hold copies of notes; keep them out of any git history by default.
   const gi = path.join(DATA_DIR, '.gitignore');

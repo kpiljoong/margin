@@ -8001,7 +8001,11 @@ function selectedCount(tab) {
 
 const logTitle = (run) => (run.activity?.length ? `Activity · ${run.activity.length} step${run.activity.length === 1 ? '' : 's'}` : 'Agent log');
 function logContent(run) {
-  if (!run.activity?.length) return [h('pre', {}, run.log || (run.status === 'running' ? 'Waiting for output…' : '(no output)'))];
+  if (!run.activity?.length) {
+    return [h('pre', {}, run.log || (run.status === 'running' ? 'Waiting for output…'
+      : run.status === 'failed' ? `(no output) The agent ended${run.exitCode != null ? ` with exit code ${run.exitCode}` : ''} without a word. Does it run in a terminal, from the run’s folder (its work/ copy), with the task on stdin? (A workspace on a Windows network drive is staged on this computer’s own disk.)`
+        : '(no output)'))];
+  }
   const icon = { say: '💬', tool: '›', error: '⚠', text: '·' };
   return [h('ol', { class: 'activity' }, run.activity.map((a) => h('li', { class: `act-${a.kind}` }, h('span', { class: 'ic' }, icon[a.kind] || '·'), h('span', {}, a.text)))),
     h('details', { class: 'raw' }, h('summary', {}, 'Raw output'), h('pre', {}, run.log))];
