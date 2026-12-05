@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 
 const { isNetworkPath, runsDirFor } = createRequire(import.meta.url)('../lib/netdrive.js');
 
@@ -28,11 +29,11 @@ test('a network drive on Windows: a UNC path, or a letter net use lists; never e
 });
 
 test('the runs’ folder: the workspace’s own, or on a network drive this computer’s (one per workspace), or as set', () => {
-  assert.deepEqual(runsDirFor('/v', '/v/.agent-notes', { env: {}, platform: 'darwin', netUse }), { dir: '/v/.agent-notes/runs', local: false });
+  assert.deepEqual(runsDirFor('/v', '/v/.agent-notes', { env: {}, platform: 'darwin', netUse }), { dir: path.join('/v/.agent-notes', 'runs'), local: false });
   const a = runsDirFor('Z:\\notes', 'Z:\\notes\\.agent-notes', { env: { LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }, platform: 'win32', netUse });
   assert.match(a.dir, /^C:\\Users\\me\\AppData\\Local\\Margin\\runs\\notes-[0-9a-f]{12}$/);
   assert.equal(a.local, true);
   const b = runsDirFor('Z:\\other', 'Z:\\other\\.agent-notes', { env: { LOCALAPPDATA: 'C:\\L' }, platform: 'win32', netUse });
   assert.notEqual(b.dir.slice(-12), a.dir.slice(-12));
-  assert.equal(runsDirFor('/v', '/v/.agent-notes', { env: { AGENT_NOTES_RUNS_DIR: '/tmp/r' }, platform: 'darwin' }).dir, '/tmp/r');
+  assert.equal(runsDirFor('/v', '/v/.agent-notes', { env: { AGENT_NOTES_RUNS_DIR: '/tmp/r' }, platform: 'darwin' }).dir, path.resolve('/tmp/r'));
 });
