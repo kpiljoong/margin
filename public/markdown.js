@@ -201,7 +201,10 @@ function renderBlocks(src, offset) {
     while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i])) buf.push(lines[i++]);
     // Its lines read as one (bold or a link can go on over a line's end);
     // two spaces at a line's end: a line break there.
-    const para = buf.map((l, k) => l.trim() + (k < buf.length - 1 && / {2,}$/.test(l) ? '\u0002' : '')).join('\n');
+    // A line ends there: two spaces at its end, or a field of its own on
+    // either side (Dataview's `about:: [[Margin]]`, a line each, as Obsidian shows them).
+    const field = (l) => /^\s*[\p{L}\p{N}_-]+::\s/u.test(l);
+    const para = buf.map((l, k) => l.trim() + (k < buf.length - 1 && (/ {2,}$/.test(l) || field(l) || field(buf[k + 1])) ? '\u0002' : '')).join('\n');
     out.push(`<p data-line="${at + offset}">${inline(para).replace(/\u0002\n/g, '<br> ').replace(/\n/g, ' ')}</p>`);
   }
   return out.join('\n');

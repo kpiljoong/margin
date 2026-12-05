@@ -52,3 +52,9 @@ test('bold and italic go on over the lines of a paragraph, its hard breaks kept'
   assert.match(html, /<strong>One\.<br> Two\.<br> Three\.<\/strong>/);
   assert.match(html, /<em>a b<\/em>/);
 });
+
+test('a field of its own (Dataview’s key:: value) is a line of its own, as Obsidian shows it; a :: in a sentence is not', () => {
+  assert.equal(renderMarkdown('A notes app.\npartOf:: [[Tools]]\nfrom:: [[Weekly]]'),
+    '<p data-line="0">A notes app.<br> partOf:: <a href="#" class="internal" data-target="Tools">Tools</a><br> from:: <a href="#" class="internal" data-target="Weekly">Weekly</a></p>');
+  assert.equal(renderMarkdown('one\ntwo a::b'), '<p data-line="0">one two a::b</p>');
+});
