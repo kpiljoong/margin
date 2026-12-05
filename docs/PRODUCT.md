@@ -143,7 +143,7 @@ The margin's many helpers each answered once and kept nothing: asked again, they
 
 Verbs on the nouns: what the wiki leaves open (questions nothing answers, pages that disagree, things named with no page) is shown as something to settle, each a run away; answers are kept as pages. Every write is still a reviewed run (Principle 1); the notes never change (Principle 3).
 
-How the helpers are kept: one that leaves something in the wiki or in a note stays; one whose result is only shown is in Labs (the lens, forks, locked paragraphs, the drawer, origin, the depth views, Gather, Brief, Themes, Review).
+For now it is in Labs (Settings → Labs → Knowledge), to be tried on real vaults first. The test for the other helpers, later: one that leaves something in the wiki or in a note stays; one whose result is only shown goes to Labs.
 
 ## Room to grow (by priority)
 

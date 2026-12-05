@@ -63,7 +63,9 @@ Open the `http://127.0.0.1:4321/?t=…` address (with token) printed in the term
 
 Both modes use the same server and UI. The desktop app launches `server.js` as a child process with Electron's built-in Node, and shows its UI in a locked-down window (`contextIsolation`, `sandbox`, Node disabled, external URLs open in the OS browser).
 
-## Knowledge: a wiki of your notes, by an ontology of your own
+## Knowledge: a wiki of your notes, by an ontology of your own (Labs)
+
+Turn it on in Settings → Labs → **Knowledge** (off until then: its commands and ⌥X K are out of the way).
 
 Notes pile up faster than anyone links them: each new note would have to be held against every one before it. Margin hands that bookkeeping to an agent, and gives it a rule to keep to.
 
@@ -71,20 +73,18 @@ Notes pile up faster than anyone links them: each new note would have to be held
 - **The wiki is the agent's** (`wiki/`): one page per thing — a person, a project, a decision, an open question … — each of a type, joined to others by named relations (`about:: [[Pricing]]`, `answers:: [[When to ship]]`, `from:: [[2026-11-20 Weekly]]`). Plain Markdown that Obsidian reads as it is (`type:` in the front matter, relations as Dataview inline fields).
 - **The ontology is the rule both keep** (`ONTOLOGY.md`, at the top of the folder): which types there are, and which relation may join which — `answers: Decision, Answer -> Question`. Margin's starter one has eight types and nine relations; change it as you like (in Korean too: `## 종류`, `## 관계`). Fewer is better: start from the decision you make most, and the kinds of thing it needs.
 
-M-x *Knowledge: the wiki* (⌥X o o) shows it, in the order it is for:
+M-x *Knowledge: the wiki* (⌥X K o) shows it, in the order it is for:
 
 - **To settle** — the questions nothing answers yet, the pages that disagree (`contradicts::`), the things the wiki names but has no page for. `a` on one asks the agent to answer it from the notes, set out the disagreement, or write the page.
-- **Not read in yet** — the notes no page cites, newest first. `a` (or *Knowledge: read this note into the wiki*, ⌥X o i, in a note) has the agent read one in: it updates the pages the note names before making new ones, joins them only as the ontology allows, and cites the note on every page it touches. A note that changes a decision gets a new Decision that `supersedes::` the old one; one that only talks about changing it, an open Question.
+- **Not read in yet** — the notes no page cites, newest first. `a` (or *Knowledge: read this note into the wiki*, ⌥X K i, in a note) has the agent read one in: it updates the pages the note names before making new ones, joins them only as the ontology allows, and cites the note on every page it touches. A note that changes a decision gets a new Decision that `supersedes::` the old one; one that only talks about changing it, an open Question.
 - **A page** — click one: it and what it is joined to, each line named by its relation (its notes grey). A click on a neighbour goes there.
 - **The wiki** — its pages by type (its index, made from the pages, never kept by hand).
 - **The ontology** — a sentence a relation, and how many of each the wiki has.
 - **Breaks the rule** — Margin's own check, no model: a page with no type or one the ontology hasn't, a relation it hasn't, a relation from or to a type it doesn't allow, a page joined to nothing, a page that cites no note. **Fix** gives them to the agent.
 
-**Ask…** (`?`, ⌥X o a) answers a question from the wiki and the notes it cites, and keeps the answer as a page of type Answer (`cites::` the pages it rests on) — so the next question starts from it.
+**Ask…** (`?`, ⌥X K a) answers a question from the wiki and the notes it cites, and keeps the answer as a page of type Answer (`cites::` the pages it rests on) — so the next question starts from it.
 
 Each of these is an agent run like any other — on a staged copy of the ontology, the wiki, the note and the notes the wiki cites (never a private or ignored one) — and comes back for review before anything is written. The agent is told the ontology as you wrote it, the wiki's index, and for a note, only the pages it names: the few to hold it against, not every page.
-
-**What moved to Labs.** Views whose result isn't kept — the lens, forks, locked paragraphs, the drawer, origin — are in Labs now with the depth views and Gather (Settings → Labs → Experimental views; run one by name and Margin offers to turn them on). Nothing of theirs is lost.
 
 ## Core flow: delegate → review → apply
 

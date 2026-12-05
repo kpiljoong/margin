@@ -283,6 +283,8 @@ const DEFAULT_SETTINGS = {
   // Labs, experimental views (LAB_VIEWS): out of the palette, the menus and
   // the review until turned on.
   labViews: false,
+  // Labs, Knowledge: the wiki an agent keeps by an ontology (wiki.js).
+  labKnowledge: false,
   // The live margin's and the desk's Claude model and effort ('' none: it
   // does not think): the quickest and cheapest unless chosen.
   liveModel: 'haiku', liveEffort: '',
@@ -378,7 +380,7 @@ S.settings = loadSettings();
 // Experimental views). Off, their commands are out of the palette, the leader
 // menu and the review; one run by name (a key of your own, a macro) says
 // where they are and offers to turn them on. Nothing is lost either way.
-const LAB_VIEWS = 'Space (the red pen in depth), the depth stage and the agenda tunnel, the decision orbit, Gather, the lens, forks, locked paragraphs, the drawer, origin';
+const LAB_VIEWS = 'Space (the red pen in depth), the depth stage and the agenda tunnel, the decision orbit, Gather';
 const labsOn = () => !!S.settings.labViews;
 const lab = (name, fn) => (...a) => {
   if (labsOn()) return fn(...a);
@@ -390,6 +392,14 @@ function setLabs(on) {
   renderContent(S.focus);
   toast(on ? `Labs on: ${LAB_VIEWS}.` : 'Labs off: the experimental views are out of the way (Settings \u2192 Labs).');
 }
+// Labs, Knowledge (Settings → Labs): off, its commands and keys are out of
+// the way; one run by name offers to turn it on.
+const knowledgeOn = () => !!S.settings.labKnowledge;
+const knowing = (fn) => (...a) => {
+  if (knowledgeOn()) return fn(...a);
+  toast('Knowledge is in Labs: Settings \u2192 Labs \u2192 Knowledge.', '', { label: 'Turn on', run: () => { setSetting('labKnowledge', true); fn(...a); } });
+  return undefined;
+};
 // A buffer's keys, as shown and found by name: without the Labs ones while they're off.
 const LAB_KEYS = new Set(['Space: the red pen in depth (experimental)']);
 const keysOf = (kind) => (BUFFER_KEYS[kind] || []).filter(([, label]) => labsOn() || !LAB_KEYS.has(label));
@@ -3591,20 +3601,20 @@ const COMMANDS = [
   ['Macro: save the last one (MACROS.md)…', () => setTimeout(saveLastMacro, 0)],
   ['Macros: edit (MACROS.md)', () => editMacros()],
   ['Make or change a command… (ask the agent)', () => setTimeout(() => changeByAgent(), 0)],
-  ['Lens: claims without support (experimental)…', lab('The lens', () => setTimeout(() => lensRun('support'), 0)), { labs: true }],
-  ['Lens: places that disagree (experimental)…', lab('The lens', () => setTimeout(() => lensRun('conflict'), 0)), { labs: true }],
-  ['Lens: decisions and open questions (experimental)…', lab('The lens', () => setTimeout(() => lensRun('decisions'), 0)), { labs: true }],
-  ['Forks: this paragraph, other ways (experimental)…', lab('Forks', () => setTimeout(forkRun, 0)), { labs: true }],
+  ['Lens: claims without support (experimental)…', () => setTimeout(() => lensRun('support'), 0)],
+  ['Lens: places that disagree (experimental)…', () => setTimeout(() => lensRun('conflict'), 0)],
+  ['Lens: decisions and open questions (experimental)…', () => setTimeout(() => lensRun('decisions'), 0)],
+  ['Forks: this paragraph, other ways (experimental)…', () => setTimeout(forkRun, 0)],
   ['Brief: this note \u2014 a secretary in the margin: what to cover, what it still needs, what doesn\u2019t add up (experimental)', lab('Brief', () => setTimeout(() => briefNote(), 0)), { labs: true }],
   ['Themes: what keeps coming back in your recent notes (experimental)', lab('Themes', () => setTimeout(themesView, 0)), { labs: true }],
   ['Review: a topic of your recent notes, on a desk \u2014 its goal, what may be done already, what to settle (experimental)', lab('Review', () => setTimeout(() => reviewTopics(), 0)), { labs: true }],
   ['Review: talk through the notes of a folder\u2026 (experimental)', lab('Review', () => setTimeout(() => reviewFolder(), 0)), { labs: true }],
   ['Review: go on with a topic reviewed before \u2014 what was put off, its notes changed since (experimental)', lab('Review', () => setTimeout(() => reviewResume(), 0)), { labs: true }],
   ['Gather: pieces of notes into one (experimental)', lab('Gather', () => setTimeout(gatherView, 0)), { labs: true }],
-  ['Lock this paragraph (experimental)', lab('Locked paragraphs', () => setTimeout(toggleLock, 0)), { labs: true }],
-  ['Origin: where this note\u2019s paragraphs came from (experimental)', lab('Origin', () => setTimeout(originView, 0)), { labs: true }],
-  ['Drawer: this note\u2019s scraps (experimental)', lab('The drawer', () => setTimeout(() => toggleDrawer(), 0)), { labs: true }],
-  ['Drawer: set the selection aside (experimental)', lab('The drawer', () => setTimeout(setAside, 0)), { labs: true }],
+  ['Lock this paragraph (experimental)', () => setTimeout(toggleLock, 0)],
+  ['Origin: where this note\u2019s paragraphs came from (experimental)', () => setTimeout(originView, 0)],
+  ['Drawer: this note\u2019s scraps (experimental)', () => setTimeout(() => toggleDrawer(), 0)],
+  ['Drawer: set the selection aside (experimental)', () => setTimeout(setAside, 0)],
   ['Meeting room: start a meeting \u2014 a line at a time in the middle, sorted as you go, what to ask now, a draft to check at the end (experimental)\u2026', () => setTimeout(() => roomFolderPick('meeting'), 0)],
   ['Meeting room: start a lecture \u2014 a line at a time, sorted as you go, ?? to ask about it (experimental)\u2026', () => setTimeout(() => roomFolderPick('lecture'), 0)],
   ['Meeting room: take notes \u2014 reading, research, an interview, thinking it through: a line at a time, sorted as you go (experimental)\u2026', () => setTimeout(() => roomFolderPick('note-taking'), 0)],
@@ -3633,10 +3643,10 @@ const COMMANDS = [
   ['Narrow to this section or the selected lines', () => narrowHere()],
   ['Widen: show the whole note', () => widenHere()],
   ['Tasks in all notes (agenda)', () => openTasks()],
-  ['Knowledge: the wiki \u2014 its pages by the ontology, what to settle, what to read in', () => openWiki()],
-  ['Knowledge: read this note into the wiki (the agent writes the pages it is about; reviewed)', () => wikiIngest(fileTab()?.path)],
-  ['Knowledge: ask the wiki\u2026 (answered from it, the answer kept as a page)', () => setTimeout(() => wikiAct('ask'), 0)],
-  ['Knowledge: edit the ontology (ONTOLOGY.md) \u2014 the types of thing and the relations the wiki keeps to', () => editOntology()],
+  ['Knowledge: the wiki \u2014 its pages by the ontology, what to settle, what to read in', knowing(() => openWiki()), { knowledge: true }],
+  ['Knowledge: read this note into the wiki (the agent writes the pages it is about; reviewed)', knowing(() => wikiIngest(fileTab()?.path)), { knowledge: true }],
+  ['Knowledge: ask the wiki\u2026 (answered from it, the answer kept as a page)', knowing(() => setTimeout(() => wikiAct('ask'), 0)), { knowledge: true }],
+  ['Knowledge: edit the ontology (ONTOLOGY.md) \u2014 the types of thing and the relations the wiki keeps to', knowing(() => editOntology()), { knowledge: true }],
   ['Instructions for agents in this folder (AGENTS.md)', () => editAgentInstructions()],
   ['Paste from the copy history…', () => setTimeout(pasteFromHistory, 0), { key: 'paste-history' }],
   ['Jump to a word in view…', () => setTimeout(jumpInNote, 0), { key: 'jump' }],
@@ -3752,7 +3762,7 @@ function allCommands() {
     const title = SPECIAL[tab.kind].title;
     for (const [key, label] of [...keysOf(tab.kind), ...COMMON_KEYS]) add({ name: `${title}: ${label}`, ctx: [tab.kind], inBuffer: key, run: () => pressBufferKey(tab, key) });
   }
-  for (const [name, run, opt] of COMMANDS) if (!opt?.labs || labsOn()) add({ name, run, shortcut: opt?.key || null, prefix: typeof opt === 'string' ? opt : null, ctx: NOTE_COMMAND.test(name) ? ['file'] : null });
+  for (const [name, run, opt] of COMMANDS) if ((!opt?.labs || labsOn()) && (!opt?.knowledge || knowledgeOn())) add({ name, run, shortcut: opt?.key || null, prefix: typeof opt === 'string' ? opt : null, ctx: NOTE_COMMAND.test(name) ? ['file'] : null });
   for (const r of recipes.list) add({ name: `Recipe: ${r.name}`, run: () => runRecipe(r), leader: r.key ? ['r', r.key] : null, ctx: r.scope === 'file' ? ['file'] : null, recipe: true });
   for (const m of kept.list) add({ name: `Macro: ${m.name}`, run: () => playKept(m), doc: keptDoc(m), ctx: ['file'], macro: m });
   // The leader's keys: on the command they run, or a command of their own.
@@ -4250,6 +4260,7 @@ function openSettings({ keys = false, live = false } = {}) {
       h('p', { class: 'set-detail' }, 'Experiments you can turn on and off. They may change or go away.'),
       h('div', { class: 'set-toggles' },
         toggle('labViews', 'Experimental views', `${LAB_VIEWS}. Off: out of the palette, the menus and the review (nothing is lost; a key of your own to one offers to turn them on).`, () => renderContent(S.focus)),
+        toggle('labKnowledge', 'Knowledge: a wiki of your notes, by an ontology', 'An agent keeps a wiki beside your notes (wiki/), one page per thing, joined only as ONTOLOGY.md allows; Margin shows what is left to settle and checks the wiki against the ontology. Your notes never change; every page comes back for review. ⌥X K, or M-x Knowledge: the wiki.'),
         toggle('labTalkFree', 'Review talk: talk freely', 'Say or ask anything in a review’s talk: Claude answers from the topic’s notes and the lines of your other notes found for it (looked up once more when it asks; never a private or ignored note), says which note, and offers what is so now to note — with a button; it changes nothing itself. Slower than sorting (about 5 to 20 seconds).'),
         toggle('labTalkSpace', 'Review talk in space', 'The notes of a topic around the talk in depth, linked ones together and drawn joined; the ones a question is about come forward, what you note flies to its note, the room leans a little with the pointer. Needs a wide window; with reduced motion, beside it flat.', () => S.tabs.forEach((t) => t.deskView?.talker?.layout())),
         toggle('labSteadyDraw', 'Steady live drawing', 'While you type in a ```flow block, keep the picture until the line is whole and you pause, so boxes don’t jump at every key.'),
@@ -10946,7 +10957,7 @@ function defaultLeaderTree() {
       { key: 'm', label: 'Make or change a command… (ask the agent)', cmd: 'Make or change a command… (ask the agent)', run: () => changeByAgent() },
       { key: 's', label: 'Keyboard shortcuts…', cmd: 'Keyboard shortcuts…', run: () => openSettings({ keys: true }) },
     ] },
-    { key: 'o', label: 'knowledge (the wiki, by the ontology)', items: [
+    { key: 'K', label: 'knowledge (the wiki, by the ontology)', when: () => knowledgeOn(), items: [
       { key: 'o', label: 'The wiki', cmd: 'Knowledge: the wiki \u2014 its pages by the ontology, what to settle, what to read in', run: () => openWiki() },
       { key: 'i', label: 'Read this note in', cmd: 'Knowledge: read this note into the wiki (the agent writes the pages it is about; reviewed)', when: () => note, run: () => wikiIngest(tab.path) },
       { key: 'a', label: 'Ask the wiki\u2026', cmd: 'Knowledge: ask the wiki\u2026 (answered from it, the answer kept as a page)', run: () => wikiAct('ask') },
