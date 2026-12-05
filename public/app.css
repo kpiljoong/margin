@@ -2519,3 +2519,47 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 @media (prefers-reduced-motion: reduce) { .board-presenting .board-world { transition: none; } }
 /* A board in a note: its picture. */
 .board-embed img { max-width: 100%; }
+
+/* Knowledge: the wiki by its ontology (wiki.js) */
+.wiki .wiki-sec { max-width: 1000px; margin: 0 auto 18px; }
+.wiki .wiki-sec h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-dim); margin: 12px 0 6px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.wiki .wiki-sec h4 { font-size: 12.5px; margin: 10px 0 2px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.wiki .wiki-sub { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--fg-faint); font-size: 11.5px; }
+.wiki-row { display: flex; align-items: baseline; gap: 10px; padding: 5px 10px; border-radius: var(--radius); cursor: default; }
+.wiki-row:hover { background: var(--bg-2); }
+.review:focus .wiki-row.kb-cur, .wiki-row.kb-cur { background: color-mix(in srgb, var(--accent) 14%, var(--bg-2)); }
+.wiki-name { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wiki-name.wiki-on { color: var(--accent); font-weight: 600; }
+.wiki-nopage { color: var(--fg-dim); border-bottom: 1px dashed var(--fg-faint); }
+.wiki-vs { color: var(--fg-faint); }
+.wiki-say { flex: 1; min-width: 0; color: var(--fg-dim); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wiki-act { font-size: 11.5px; color: var(--fg-faint); flex: none; }
+.wiki-row.kb-cur .wiki-act { color: var(--accent); }
+.wiki-deg, .wiki-kind { font: 11px var(--mono); color: var(--fg-faint); flex: none; }
+.wiki-open .wiki-name, .wiki-conflict .wiki-name { color: var(--fg); }
+.wiki-conflict .wiki-vs { color: var(--warn); }
+.wiki-chip { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.wiki-chip-src { background: var(--fg-faint); border-radius: 2px; }
+.wiki-focus { padding: 6px 12px 10px; border: 1px solid var(--border); border-radius: var(--radius); }
+.wiki-focus h3 { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--fg); }
+.wiki-ego { width: 100%; max-height: 400px; display: block; }
+.wiki-ego-line { stroke: var(--border); stroke-width: 1.4; }
+.wiki-ego-line.wiki-ego-in { stroke-dasharray: 4 3; }
+.wiki-ego-dot { stroke: var(--bg); stroke-width: 2; }
+.wiki-ego-src { fill: var(--fg-faint); }
+.wiki-ego-rel { font: 10.5px var(--sans); fill: var(--fg-faint); }
+.wiki-ego-name { font: 12.5px var(--sans); fill: var(--fg); }
+.wiki-ego-me { font: 600 13.5px var(--sans); fill: var(--fg); }
+.wiki-ego-n { cursor: pointer; }
+.wiki-ego-n:hover .wiki-ego-name, .wiki-ego-n:focus .wiki-ego-name { fill: var(--accent); }
+.wiki-ego-n:hover .wiki-ego-line { stroke: var(--accent); }
+.wiki-ego-none { cursor: default; }
+.wiki-ego-none .wiki-ego-name { fill: var(--fg-dim); font-style: italic; }
+.wiki-types { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 10px; }
+.wiki-typecard { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.wiki-rels { display: grid; gap: 3px; font-size: 12.5px; }
+.wiki-relrow { display: flex; gap: 2px; align-items: baseline; }
+.wiki-relrow .wiki-say { margin-left: 10px; }
+.wiki-relrow.wiki-unused { opacity: .6; }
+.wiki-relname { font-family: var(--mono); color: var(--accent); white-space: pre; }
+.wiki-relfrom { color: var(--fg); }

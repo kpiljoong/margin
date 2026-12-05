@@ -31,6 +31,7 @@ import { parseLeaderKeys, applyLeaderKeys, LEADER_FILE, LEADER_STARTER } from '.
 import { sectionRange, linesRange } from './narrow.js';
 import { listing as dirListing, planDired, describeOps, orderOps, plainLine } from './dired.js';
 import { docOf } from './docs.js';
+import { wikiView, wikiTasks } from './wiki.js';
 import SHORTCUTS from './shortcuts.json' with { type: 'json' };
 import { effectiveKeys, eventKeys, normalize, keyLabel, unusable, conflicts, customOnly } from './keys.js';
 import { THEMES, allThemes, applyTheme, resolveTheme, onSystemThemeChange, setCustomThemes, validateTheme, exportTheme } from './themes.js';
@@ -377,7 +378,7 @@ S.settings = loadSettings();
 // Experimental views). Off, their commands are out of the palette, the leader
 // menu and the review; one run by name (a key of your own, a macro) says
 // where they are and offers to turn them on. Nothing is lost either way.
-const LAB_VIEWS = 'Space (the red pen in depth), the depth stage and the agenda tunnel, the decision orbit, Gather';
+const LAB_VIEWS = 'Space (the red pen in depth), the depth stage and the agenda tunnel, the decision orbit, Gather, the lens, forks, locked paragraphs, the drawer, origin';
 const labsOn = () => !!S.settings.labViews;
 const lab = (name, fn) => (...a) => {
   if (labsOn()) return fn(...a);
@@ -3590,20 +3591,20 @@ const COMMANDS = [
   ['Macro: save the last one (MACROS.md)…', () => setTimeout(saveLastMacro, 0)],
   ['Macros: edit (MACROS.md)', () => editMacros()],
   ['Make or change a command… (ask the agent)', () => setTimeout(() => changeByAgent(), 0)],
-  ['Lens: claims without support (experimental)…', () => setTimeout(() => lensRun('support'), 0)],
-  ['Lens: places that disagree (experimental)…', () => setTimeout(() => lensRun('conflict'), 0)],
-  ['Lens: decisions and open questions (experimental)…', () => setTimeout(() => lensRun('decisions'), 0)],
-  ['Forks: this paragraph, other ways (experimental)…', () => setTimeout(forkRun, 0)],
+  ['Lens: claims without support (experimental)…', lab('The lens', () => setTimeout(() => lensRun('support'), 0)), { labs: true }],
+  ['Lens: places that disagree (experimental)…', lab('The lens', () => setTimeout(() => lensRun('conflict'), 0)), { labs: true }],
+  ['Lens: decisions and open questions (experimental)…', lab('The lens', () => setTimeout(() => lensRun('decisions'), 0)), { labs: true }],
+  ['Forks: this paragraph, other ways (experimental)…', lab('Forks', () => setTimeout(forkRun, 0)), { labs: true }],
   ['Brief: this note \u2014 a secretary in the margin: what to cover, what it still needs, what doesn\u2019t add up (experimental)', lab('Brief', () => setTimeout(() => briefNote(), 0)), { labs: true }],
   ['Themes: what keeps coming back in your recent notes (experimental)', lab('Themes', () => setTimeout(themesView, 0)), { labs: true }],
   ['Review: a topic of your recent notes, on a desk \u2014 its goal, what may be done already, what to settle (experimental)', lab('Review', () => setTimeout(() => reviewTopics(), 0)), { labs: true }],
   ['Review: talk through the notes of a folder\u2026 (experimental)', lab('Review', () => setTimeout(() => reviewFolder(), 0)), { labs: true }],
   ['Review: go on with a topic reviewed before \u2014 what was put off, its notes changed since (experimental)', lab('Review', () => setTimeout(() => reviewResume(), 0)), { labs: true }],
   ['Gather: pieces of notes into one (experimental)', lab('Gather', () => setTimeout(gatherView, 0)), { labs: true }],
-  ['Lock this paragraph (experimental)', () => setTimeout(toggleLock, 0)],
-  ['Origin: where this note\u2019s paragraphs came from (experimental)', () => setTimeout(originView, 0)],
-  ['Drawer: this note\u2019s scraps (experimental)', () => setTimeout(() => toggleDrawer(), 0)],
-  ['Drawer: set the selection aside (experimental)', () => setTimeout(setAside, 0)],
+  ['Lock this paragraph (experimental)', lab('Locked paragraphs', () => setTimeout(toggleLock, 0)), { labs: true }],
+  ['Origin: where this note\u2019s paragraphs came from (experimental)', lab('Origin', () => setTimeout(originView, 0)), { labs: true }],
+  ['Drawer: this note\u2019s scraps (experimental)', lab('The drawer', () => setTimeout(() => toggleDrawer(), 0)), { labs: true }],
+  ['Drawer: set the selection aside (experimental)', lab('The drawer', () => setTimeout(setAside, 0)), { labs: true }],
   ['Meeting room: start a meeting \u2014 a line at a time in the middle, sorted as you go, what to ask now, a draft to check at the end (experimental)\u2026', () => setTimeout(() => roomFolderPick('meeting'), 0)],
   ['Meeting room: start a lecture \u2014 a line at a time, sorted as you go, ?? to ask about it (experimental)\u2026', () => setTimeout(() => roomFolderPick('lecture'), 0)],
   ['Meeting room: take notes \u2014 reading, research, an interview, thinking it through: a line at a time, sorted as you go (experimental)\u2026', () => setTimeout(() => roomFolderPick('note-taking'), 0)],
@@ -3632,6 +3633,10 @@ const COMMANDS = [
   ['Narrow to this section or the selected lines', () => narrowHere()],
   ['Widen: show the whole note', () => widenHere()],
   ['Tasks in all notes (agenda)', () => openTasks()],
+  ['Knowledge: the wiki \u2014 its pages by the ontology, what to settle, what to read in', () => openWiki()],
+  ['Knowledge: read this note into the wiki (the agent writes the pages it is about; reviewed)', () => wikiIngest(fileTab()?.path)],
+  ['Knowledge: ask the wiki\u2026 (answered from it, the answer kept as a page)', () => setTimeout(() => wikiAct('ask'), 0)],
+  ['Knowledge: edit the ontology (ONTOLOGY.md) \u2014 the types of thing and the relations the wiki keeps to', () => editOntology()],
   ['Instructions for agents in this folder (AGENTS.md)', () => editAgentInstructions()],
   ['Paste from the copy history…', () => setTimeout(pasteFromHistory, 0), { key: 'paste-history' }],
   ['Jump to a word in view…', () => setTimeout(jumpInNote, 0), { key: 'jump' }],
@@ -6438,6 +6443,100 @@ function tasksOwnKeys(e, tab, { wrap, i, cur }) {
   return true;
 }
 
+// ------------------------------------------------------------------ knowledge
+// The wiki an agent keeps beside the notes, by the ontology (wiki.js,
+// lib/ontology.js). The buffer shows it; what it offers to do is a run of
+// the agent on the wiki (scope 'wiki': the ontology, the wiki, the note and
+// the notes the wiki cites), reviewed as any other.
+
+function openWiki() {
+  const from = fileTab();
+  const tab = openSpecial('wiki', { title: 'Knowledge', data: null, sel: null });
+  if (from && isNote(from.path)) tab.from = from.path;
+  refreshWiki(tab);
+}
+async function refreshWiki(tab) {
+  try { tab.data = await api('GET', '/api/wiki'); } catch (e) { toast(e.message, 'error'); return; }
+  if (tab.sel && !tab.data.pages.some((p) => p.path === tab.sel)) tab.sel = null;
+  if (tab.from && !S.files.some((f) => f.path === tab.from)) tab.from = null;
+  if (S.groups[tab.group]?.active === tab.id) renderContent(tab.group);
+}
+const refreshWikiSoon = debounce(() => { const t = S.tabs.find((x) => x.kind === 'wiki'); if (t) refreshWiki(t); }, 400);
+const wikiTab = () => S.tabs.find((x) => x.kind === 'wiki');
+const wikiDeps = {
+  h,
+  get keys() { return keysHint('wiki'); },
+  open: (p, line) => openFile(p, line != null ? { line } : {}),
+  pick: (p) => { const t = wikiTab(); if (t) { t.sel = t.sel === p ? null : p; renderContent(t.group); } },
+  act: (kind, item) => wikiAct(kind, item),
+  ontology: () => editOntology(),
+  init: () => editOntology(),
+};
+async function editOntology() {
+  try { await api('POST', '/api/wiki/init'); await loadTree(); } catch (e) { toast(e.message, 'error'); return; }
+  openFile('ONTOLOGY.md');
+}
+async function wikiRun(task, focus, what) {
+  if (!S.info?.agent?.configured) { showView('agent'); toast('No agent configured — see the Agent panel.', 'error'); return; }
+  const open = focus && S.tabs.find((t) => t.kind === 'file' && t.path === focus);
+  if (open && !(await savedForAgent(open))) return;
+  try {
+    const run = await api('POST', '/api/runs', { task, scope: 'wiki', focus: focus || null, recipe: `Knowledge: ${what}`, ...agentNow() });
+    await loadRuns();
+    toast(`Knowledge: ${what} — the agent is on it (the wiki, the ontology${focus ? `, ${stem(focus)}` : ''})`, '', { label: 'Watch', run: () => openReview(run.id) });
+  } catch (e) { toast(e.message, 'error'); }
+}
+function wikiIngest(p) {
+  if (!p || !isNote(p)) { toast('Open a note to read it into the wiki.', 'error'); return; }
+  wikiRun(wikiTasks.ingest(p), p, `read ${stem(p)} in`);
+}
+async function wikiAct(kind, item) {
+  const d = wikiTab()?.data || await api('GET', '/api/wiki').catch(() => null);
+  if (kind === 'ingest' || kind === 'unread') return wikiIngest(item?.path);
+  if (kind === 'ask') {
+    const q = (await askText({ title: 'Ask the wiki', label: 'Answered from the wiki and the notes it cites; the answer is kept as a page of the wiki (you review it first).', placeholder: 'What did we decide about pricing, and why?', multiline: true, okLabel: 'Ask' }))?.trim();
+    if (q) wikiRun(wikiTasks.ask(q, d?.wiki || 'wiki'), null, 'ask');
+    return undefined;
+  }
+  if (!d) return undefined;
+  if (kind === 'fix') return d.issues.length ? wikiRun(wikiTasks.fix(d.issues), null, `fix ${d.issues.length}`) : toast('Nothing breaks the ontology.');
+  if (kind === 'open') return wikiRun(wikiTasks.open(item), item.path, `settle ${item.name}`);
+  if (kind === 'conflict') return wikiRun(wikiTasks.conflict(item), item.path, `${item.name} and ${item.otherName}`);
+  if (kind === 'missing') return wikiRun(wikiTasks.missing(item), null, `write ${item.name}`);
+  return undefined;
+}
+// The item under the cursor, as the data has it.
+function wikiItem(tab, el) {
+  const d = tab.data;
+  if (!el || !d) return null;
+  const key = el.dataset.hunk || '';
+  const kind = el.dataset.kind;
+  if (kind === 'open') return d.open.find((q) => `open:${q.path}` === key);
+  if (kind === 'conflict') return d.conflicts.find((x) => `conflict:${x.path}:${x.otherName}` === key);
+  if (kind === 'missing') return d.missing.find((m) => `missing:${m.name}` === key);
+  if (kind === 'issue') return d.issues[Number(key.split(':')[1])];
+  return { path: el.dataset.path };
+}
+function openWikiAt(tab, el) {
+  if (!el) return;
+  const x = wikiItem(tab, el);
+  if (el.dataset.kind === 'page' && tab.sel !== el.dataset.path) { tab.sel = el.dataset.path; renderContent(tab.group); return; }
+  if (x?.path) openFile(x.path, x.line != null ? { line: x.line } : {});
+}
+function wikiOwnKeys(e, tab, { cur }) {
+  const k = e.key;
+  const kind = cur?.dataset.kind;
+  if (k === 'a' && cur) {
+    if (kind === 'page' || kind === 'issue') { if (kind === 'issue') wikiAct('fix'); else wikiDeps.pick(cur.dataset.path); } else wikiAct(kind, wikiItem(tab, cur));
+  } else if (k === 'i') wikiIngest(tab.from);
+  else if (k === '?') wikiAct('ask');
+  else if (k === 'e') editOntology();
+  else if (k === 'F') wikiAct('fix');
+  else if (k === 'm') { tab.allUnread = !tab.allUnread; renderContent(tab.group); }
+  else return false;
+  return true;
+}
+
 // Undo the changes that are not kept; all of them are looked at, then.
 async function keepOutside(tab) {
   const changes = tab.run?.changes || [];
@@ -8402,6 +8501,7 @@ const SPECIAL = {
   dired: { name: (t) => `▤ ${t.dir ? `${t.dir}/` : 'Dired'}`, title: 'Dired', view: diredView, refresh: (t) => refreshDired(t), keys: diredKeys, open: diredOpen, make: () => diredHere() },
   help: { name: (t) => `? ${t.topic?.name || 'Help'}`, title: 'Help', view: helpView, refresh: (t) => renderContent(t.group), keys: helpOwnKeys, open: (t) => runTopic(t.topic) },
   occur: { name: (t) => `≡ Occur: ${t.query}`, title: 'Occur', view: occurView, refresh: refreshOccur, open: openOccurAt },
+  wiki: { name: () => '◇ Knowledge', title: 'Knowledge', view: (t) => wikiView(t, wikiDeps), refresh: refreshWiki, keys: wikiOwnKeys, open: openWikiAt, make: openWiki },
 };
 // Each one's own keys, for M-x and the hint in its head.
 const BUFFER_KEYS = {
@@ -8416,6 +8516,7 @@ const BUFFER_KEYS = {
   dired: [['^', 'Up a folder'], ['e', 'Edit the names as text (wdired)'], ['R', 'Rename this one (edit, its name picked)'], ['y', 'Plan: take the change'], ['n', 'Plan: leave the change'], ['A', 'Plan: take all'], ['a', 'Plan: apply what is taken']],
   help: [['a', 'Change it… (ask the agent)'], ['k', 'Describe a key…'], ['c', 'Describe a command…'], ['l', 'Edit leader keys']],
   occur: [],
+  wiki: [['a', 'Do it: answer, settle, write the page, read the note in'], ['i', 'Read the note you came from into the wiki'], ['?', 'Ask the wiki…'], ['e', 'Edit the ontology (ONTOLOGY.md)'], ['F', 'Fix what breaks the ontology'], ['m', 'More notes not read in yet']],
 };
 const COMMON_KEYS = [['o', 'Open'], ['g', 'Refresh'], ['q', 'Close']];
 
@@ -8986,7 +9087,7 @@ function connectEvents() {
     const affected = S.tabs.filter((t) => isDoc(t) && (!paths.length || changed.has(t.path)));
     if (affected.length) await syncTabs(affected);
     for (const p of paths) if (isDrawing(p) || isMermaidFile(p) || isNote(p)) refreshEmbeds(p);
-    if (paths.some((p) => /\.(md|markdown|mdx|txt)$/i.test(p))) { loadTags(); loadOutside(); refreshTasksSoon(); const t = fileTab(); if (t) loadBacklinks(t.path); }
+    if (paths.some((p) => /\.(md|markdown|mdx|txt)$/i.test(p))) { loadTags(); loadOutside(); refreshTasksSoon(); refreshWikiSoon(); const t = fileTab(); if (t) loadBacklinks(t.path); }
     loadGitSoon();
   }, 60));
   es.addEventListener('runs', () => loadRuns().then(() => {
@@ -10844,6 +10945,12 @@ function defaultLeaderTree() {
       { key: 'l', label: `Edit leader keys (${LEADER_FILE})`, cmd: 'Edit leader keys', run: editLeaderKeys },
       { key: 'm', label: 'Make or change a command… (ask the agent)', cmd: 'Make or change a command… (ask the agent)', run: () => changeByAgent() },
       { key: 's', label: 'Keyboard shortcuts…', cmd: 'Keyboard shortcuts…', run: () => openSettings({ keys: true }) },
+    ] },
+    { key: 'o', label: 'knowledge (the wiki, by the ontology)', items: [
+      { key: 'o', label: 'The wiki', cmd: 'Knowledge: the wiki \u2014 its pages by the ontology, what to settle, what to read in', run: () => openWiki() },
+      { key: 'i', label: 'Read this note in', cmd: 'Knowledge: read this note into the wiki (the agent writes the pages it is about; reviewed)', when: () => note, run: () => wikiIngest(tab.path) },
+      { key: 'a', label: 'Ask the wiki\u2026', cmd: 'Knowledge: ask the wiki\u2026 (answered from it, the answer kept as a page)', run: () => wikiAct('ask') },
+      { key: 'e', label: 'The ontology', cmd: 'Knowledge: edit the ontology (ONTOLOGY.md) \u2014 the types of thing and the relations the wiki keeps to', run: () => editOntology() },
     ] },
     { key: ',', label: 'Settings', run: () => openSettings() },
     { key: 'k', label: 'Keyboard shortcuts…', run: () => openSettings({ keys: true }) },

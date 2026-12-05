@@ -28,6 +28,7 @@ const { briefMargin } = require('./lib/brief');
 const { themesMargin, themeNote } = require('./lib/themes');
 const { reviewMargin, datesIn } = require('./lib/review');
 const { roomMargin } = require('./lib/room');
+const ontology = require('./lib/ontology');
 
 const APP_DIR = __dirname;
 const PUBLIC_DIR = path.join(APP_DIR, 'public');
@@ -520,6 +521,61 @@ function listTasks() {
     if (tasks.length > 5000) break;
   }
   return { tasks };
+}
+
+// Knowledge (lib/ontology.js): the wiki an agent keeps beside the notes, by
+// the ontology in ONTOLOGY.md (Margin's own until there is one). The graph
+// is made here from the notes as they are — no model, nothing sent — and
+// made again only when a note changed.
+let wikiCache = null;
+function wikiState() {
+  const files = workspaceFiles().filter((rel) => NOTE_EXT.has(extOf(rel)));
+  const own = cachedText(ontology.ONTOLOGY_FILE);
+  const sig = crypto.createHash('sha1').update(files.map((rel) => { const c = cachedText(rel); return c ? `${rel}\0${c.mtimeMs}\0${c.size}` : rel; }).join('\n')).digest('hex');
+  if (wikiCache?.sig === sig) return wikiCache;
+  const text = own ? own.text : ontology.DEFAULT_ONTOLOGY;
+  const onto = ontology.parseOntology(text);
+  const notes = [];
+  for (const rel of files) {
+    if (isTemplatePath(rel)) continue;
+    const c = cachedText(rel);
+    if (!c) continue;
+    notes.push({ path: rel, text: c.text, mtime: c.mtimeMs, private: privateRel(rel) });
+  }
+  const graph = ontology.buildGraph(notes, onto);
+  wikiCache = { sig, has: !!own, text, onto, graph };
+  return wikiCache;
+}
+let ignoreNow = null;
+function privateRel(rel) {
+  ignoreNow ||= { at: 0 };
+  if (Date.now() - ignoreNow.at > 2000) ignoreNow = { at: Date.now(), ignored: loadIgnore(ROOT) };
+  if (ignoreNow.ignored(rel)) return true;
+  try { return isPrivateNote(path.join(ROOT, rel)); } catch { return true; }
+}
+function wikiInfo() {
+  const w = wikiState();
+  return { ontology: w.has, file: ontology.ONTOLOGY_FILE, text: w.text, ...ontology.graphJson(w.graph, w.onto) };
+}
+function wikiInit() {
+  const abs = path.join(ROOT, ontology.ONTOLOGY_FILE);
+  if (!fs.existsSync(abs)) { writeFileAtomic(abs, ontology.DEFAULT_ONTOLOGY); treeCache = null; }
+  return wikiInfo();
+}
+// What a wiki task shares: the ontology, the wiki, and the note in view —
+// and, for a task on the wiki itself (a question, a page, a fix), the notes
+// the wiki cites (the sources it was read from). Reading a note in needs
+// only that note. Never a private one (resolveScope leaves those out).
+function wikiFiles(all, focus) {
+  const w = wikiState();
+  const dir = w.onto.wiki;
+  const inWiki = (f) => f.startsWith(`${dir}/`);
+  const cited = !focus || inWiki(focus);
+  return all.filter((f) => f === ontology.ONTOLOGY_FILE || f === focus || inWiki(f) || (cited && w.graph.cited.has(f)));
+}
+function wikiPrompt(focus) {
+  const w = wikiState();
+  return ontology.wikiGuide({ ontologyText: w.text, onto: w.onto, graph: w.graph, focus, focusText: noteText(focus) });
 }
 
 // The margin remembers (public/recall.js): every note's to-do, decision and
@@ -2652,6 +2708,8 @@ function resolveScope(scope, focus, task = '') {
     if (dir !== '.') files = files.filter((f) => f.startsWith(`${dir}/`));
   } else if (scope === 'commands') {
     files = files.filter((f) => COMMAND_NOTES.includes(f));
+  } else if (scope === 'wiki') {
+    files = wikiFiles(files, focus);
   } else if (scope !== 'workspace') {
     throw httpError(400, 'Unknown scope');
   }
@@ -2786,7 +2844,7 @@ const commandsGuide = ({ commands = [], keymap = [] }) => [
 const cleanList = (list, max, len) => (Array.isArray(list) ? list : [])
   .filter((c) => typeof c === 'string').map((c) => c.replace(/\s+/g, ' ').trim().slice(0, len)).filter(Boolean).slice(0, max);
 
-function buildPrompt(task, focus, followUp = '', pictures = [], commands = null) {
+function buildPrompt(task, focus, followUp = '', pictures = [], commands = null, scope = '') {
   if (commands) {
     return [
       'You are changing how Margin, the notes app the user is in, works for them, by editing its notes of commands.',
@@ -2822,6 +2880,7 @@ function buildPrompt(task, focus, followUp = '', pictures = [], commands = null)
     forks ? `\n${forks}\n` : '',
     config ? `\n${config}\n` : '',
     own ? `\nInstructions for this notes folder (from ${INSTRUCTIONS}):\n${own}\n` : '',
+    scope === 'wiki' ? `\n${wikiPrompt(focus)}\n` : '',
     focus ? `The note the user is looking at: ${focus}` : '',
     '',
     `Task: ${task}`,
@@ -2862,7 +2921,7 @@ function startRun({ task, scope, focus, selection, agentId, model, recipe, maske
   task = String(task || '').trim();
   if (!task) throw httpError(400, 'Describe the task for the agent');
   const { included, excluded, pictures, hidden } = resolveScope(scope, focus, task);
-  if (!included.length && scope !== 'commands') throw httpError(400, 'Nothing to share: every note in scope is excluded by privacy rules');
+  if (!included.length && scope !== 'commands' && scope !== 'wiki') throw httpError(400, 'Nothing to share: every note in scope is excluded by privacy rules');
   if (included.length > 5000) throw httpError(400, 'Scope is too large (over 5000 notes); pick a folder');
   const covered = coverPictures(pictures, hidden, masked, excluded);
 
@@ -2890,7 +2949,7 @@ function startRun({ task, scope, focus, selection, agentId, model, recipe, maske
     exitCode: null, files: included, pictures, excluded, applied: null, selection: sel ? sel.length : 0,
     ...(scope === 'commands' ? { commands: { commands: cleanList(commands, 2000, 120), keymap: cleanList(keymap, 800, 200) } } : {}),
   };
-  let prompt = buildPrompt(task, focusShared, '', pictures, meta.commands);
+  let prompt = buildPrompt(task, focusShared, '', pictures, meta.commands, scope);
   if (covered.size) prompt += `\n\nParts of ${[...covered.keys()].join(', ')} are covered in gray: the user hid them. Leave their \`hide\` lines as they are, and don't guess what is under them.`;
   const mine = focusShared ? commentsForAgent(focusShared) : '';
   if (mine) prompt += `\n\n${mine}`;
@@ -2929,7 +2988,7 @@ function followUpRun(prevId, { task }) {
     exitCode: null, signal: null, usage: undefined, resolvedModel: undefined, cancelReason: undefined, applied: null, child: undefined,
   };
   const prompt = [
-    buildPrompt(meta.originalTask, meta.focus, task, meta.pictures, meta.commands),
+    buildPrompt(meta.originalTask, meta.focus, task, meta.pictures, meta.commands, meta.scope),
     '',
     `This is round ${round}. Your earlier edits are already in this directory and are still pending human review.`,
     `The reviewer's follow-up: ${task}`,
@@ -3475,6 +3534,8 @@ async function routeApi(method, url, body) {
   if (method === 'GET' && p === '/api/history/version') return getVersion(q('path'), q('id'));
   if (method === 'GET' && p === '/api/outside') return listOutside();
   if (method === 'GET' && p === '/api/tasks') return listTasks();
+  if (method === 'GET' && p === '/api/wiki') return wikiInfo();
+  if (method === 'POST' && p === '/api/wiki/init') return wikiInit();
   if (method === 'GET' && p === '/api/recall') return recallLines(url.searchParams.get('sig') || '');
   if (method === 'POST' && p === '/api/recall/known') return addKnown(body || {});
   if (method === 'POST' && p === '/api/recall/judge') return recallJudge(body || {});

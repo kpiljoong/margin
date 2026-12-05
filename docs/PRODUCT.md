@@ -137,6 +137,14 @@ Principles followed while refining the editor in v0.2:
 - **Rebinding shortcuts (0.5.9)**: Settings → Keyboard shortcuts now records keys by pressing them, warns on conflicts and offers to move them, restores defaults per item or all. Menu accelerators, editor shortcuts, and the global quick capture key follow one table (`public/shortcuts.json`). Saved to desktop `config.json` (changes only). Keys are recognized by `event.code`, so they work with the Korean IME too. main.js and preload.js are in the code package, so no shell change.
 - **Presentation branches and captions (0.5.10)**: the branch is shown again before moving to the next branch (↩), and arrows to already-seen boxes become join (⤷) and loop (↺) steps. At a branch, the branch picked by number or click goes first. Captions show only explicit descriptions instead of sentences that contain the name: ` : ` and `- Box name: description` list items in the body (decision boxes with `?` match too). No shell change.
 
+## Direction: knowledge, by an ontology of your own
+
+The margin's many helpers each answered once and kept nothing: asked again, they worked it all out again. What compounds is a **wiki the agent keeps beside the notes** (Karpathy's "LLM wiki"): the notes stay the sources, the agent writes and maintains one page per thing, and **an ontology the user owns** (ONTOLOGY.md) says what types of thing there are and which relations may join which. The ontology is the rule, the wiki the data made by it (a knowledge graph); with the rule a new note is held against the few pages it names, a relation only between the types it allows — and Margin can check the wiki against it without a model.
+
+Verbs on the nouns: what the wiki leaves open (questions nothing answers, pages that disagree, things named with no page) is shown as something to settle, each a run away; answers are kept as pages. Every write is still a reviewed run (Principle 1); the notes never change (Principle 3).
+
+How the helpers are kept: one that leaves something in the wiki or in a note stays; one whose result is only shown is in Labs (the lens, forks, locked paragraphs, the drawer, origin, the depth views, Gather, Brief, Themes, Review).
+
 ## Room to grow (by priority)
 
 1. **Distribution**: signing and notarization, auto-update (with user consent). With signing, macOS permission grants persist across builds.
