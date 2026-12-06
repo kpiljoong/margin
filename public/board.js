@@ -17,10 +17,13 @@
 //   no single box is selected. On an arrow: A its heads, L dashed, Enter its words.
 //   ⌘G: a group around the selected boxes; ⌘⇧G: the group let go.
 //   ▶ (⌥P): presented, from the selected box along the arrows.
+//   ⌥M (✎): the meeting pen — a laser, a pen, a highlighter over the board,
+//   never saved, cleared at once (marker.js).
 //   ⌥⇧D: a box's words drawn as a diagram beside it (board-text.js: a line a
 //   box, - -- for the ones under it, A -> B); pasted words like that: drawn.
 
 import { textToDiagram, layoutDiagram, diagramToText } from './board-text.js';
+import { Marker } from './marker.js';
 export const EMPTY_BOARD = '{\n\t"nodes":[],\n\t"edges":[]\n}\n';
 
 const SHAPES = [
@@ -377,6 +380,10 @@ export class Board {
     this.caption.hidden = true;
     this.bar = this.toolbar();
     this.el.append(this.world, this.hint, this.bar, this.help, this.caption);
+    this.pen = new Marker({
+      host: this.el, world: this.world, toWorld: (e) => this.toWorld(e), scale: () => this.view.k,
+      onTool: (tool) => { if (tool) { this.finishEdit(); this.disarm(); } else this.arm(); this.paintBar(); },
+    });
 
     this.onArmedInput = () => this.startTyping();
     this.el.addEventListener('pointerdown', (e) => this.down(e));
@@ -687,6 +694,7 @@ export class Board {
     this.tidyTool = el('span', 'board-edge-tools');
     this.tidyTool.append(button('\u229E', 'Put in order along their arrows, left to right (\u2325\u21E7T; none selected: all of it)', () => this.tidy()));
     bar.append(...this.toolButtons.map(([, b]) => b), group, sep(), ...this.swatches.map(([, b]) => b), this.nodeTools, this.drawTool, this.tidyTool, this.edgeTools, sep(),
+      this.penButton = button('\u270E', 'The meeting pen (\u2325M): a laser, a pen, a highlighter over the board — never saved, cleared at once (X)', () => { this.pen.toggle(); this.el.focus({ preventScroll: true }); }),
       button('▶', 'Present: from the selected box (or the first), along the arrows — full screen (⌥P)', () => this.present()),
       button('⤢', 'All of it in view (⇧1)', () => this.fit()),
       button('?', 'Keys', () => this.toggleHelp()));
@@ -708,6 +716,7 @@ export class Board {
     return bar;
   }
   paintBar() {
+    this.penButton?.classList.toggle('board-on', !!this.pen?.tool);
     const sel = this.selected().filter((n) => n.type === 'text');
     const shape = sel.length ? sel[0].shape || 'rect' : this.tool;
     for (const [id, b] of this.toolButtons) b.classList.toggle('board-on', id === shape);
@@ -749,6 +758,7 @@ export class Board {
         ['⌥ drag · ⌘D', 'a copy'],
         ['⌥⇧C', 'copy as an image (the selected boxes, or all)'],
         ['⌥P', 'present, from the selected box along the arrows'],
+        ['\u2325M', 'the meeting pen: L laser \u00B7 P pen \u00B7 H highlighter \u00B7 1\u20134 colour \u00B7 X clear \u00B7 \u2318Z the last \u00B7 Esc away (never saved; presenting: L P H at once, cleared each step)'],
         ['Space drag, wheel', 'move about · ⌘ wheel or pinch: zoom'],
         ['⇧1 · - =', 'all in view · zoom (a box selected)'],
       ];
@@ -1216,7 +1226,7 @@ export class Board {
   }
   arm() {
     const n = this.one();
-    const free = !this.editing && !this.editingEdge && !this.presenting && !this.mode && this.hasFocus();
+    const free = !this.editing && !this.editingEdge && !this.presenting && !this.mode && !this.pen?.tool && this.hasFocus();
     const want = !!n && n.type === 'text' && !n.folded && free;
     // Nothing selected: what is typed is a new box (where the pointer is).
     const blank = !this.sel.size && !this.selEdge && free;
@@ -1453,6 +1463,12 @@ export class Board {
   hitNode(t) { const e = t?.closest?.('.board-node'); return e ? this.node(e.dataset.id) : null; }
   writing(t) { return (this.editing && this.editing.el.contains(t)) || (this.edgeInput && this.edgeInput.contains(t)); }
   down(e) {
+    // The meeting pen: a drag draws (Space held: the board moves about still).
+    if (this.pen.tool && !this.space && e.button === 0) {
+      if (this.editing || this.editingEdge) this.finishEdit();
+      this.el.focus({ preventScroll: true });
+      if (this.pen.down(e)) return;
+    }
     if (this.presenting) {
       e.preventDefault();
       const r = this.el.getBoundingClientRect();
@@ -1526,6 +1542,7 @@ export class Board {
     this.el.setPointerCapture(e.pointerId);
   }
   move(e) {
+    if (this.pen.move(e)) return;
     const m = this.mode;
     if (!m) return;
     const dxs = e.clientX - this.downAt.cx;
@@ -1590,6 +1607,7 @@ export class Board {
     }
   }
   up(e) {
+    if (this.pen.up(e)) return;
     const m = this.mode;
     this.mode = null;
     this.guides.replaceChildren();
@@ -1654,7 +1672,7 @@ export class Board {
     return [sx, sy];
   }
   dbl(e) {
-    if (this.presenting) return;
+    if (this.presenting || this.pen.tool) return;
     // What is under the pointer, not the event's target: while the pointer
     // was held (a drag, a click) the board had it, and the double-click
     // comes to the board itself.
@@ -1693,6 +1711,7 @@ export class Board {
   key(e) {
     const armed = !!this.armed && e.target === this.armed.el;
     if (e.target !== this.el && !armed) return;
+    if (this.pen.key(e, { presenting: !!this.presenting })) return;
     if (this.presenting) { this.presentKey(e); return; }
     // A syllable being composed: the box's.
     if (e.isComposing || e.keyCode === 229) return;
@@ -1941,6 +1960,7 @@ export class Board {
     const p = this.presenting;
     if (!p) return;
     this.presenting = null;
+    this.pen.off();
     document.removeEventListener('fullscreenchange', this.onFull);
     window.removeEventListener('resize', this.onResize);
     if (document.fullscreenElement === this.el) document.exitFullscreen().catch(() => {});
@@ -1990,6 +2010,7 @@ export class Board {
       }
     }
     p.back.push(was);
+    this.pen.clear();
     if (!next) { p.ended = true; this.showStep(); return; }
     p.cur = next.id;
     p.visited.add(next.id);
@@ -2000,6 +2021,7 @@ export class Board {
     if (!p) return;
     const was = p.back.pop();
     if (!was) return;
+    this.pen.clear();
     Object.assign(p, was);
     p.ended = false;
     this.showStep();
@@ -2023,7 +2045,7 @@ export class Board {
     const parts = [el('b', '', first), el('span', 'board-caption-n', `${p.visited.size} / ${total}`)];
     if (p.ended) parts.push(el('span', 'board-caption-hint', 'The end · ← back · Esc'));
     else if (open.length > 1) parts.push(el('span', 'board-caption-hint', open.map((n, i) => `${i + 1} ${(wordsOf(n).split('\n')[0] || '…').slice(0, 24)}`).join(' · ')));
-    else parts.push(el('span', 'board-caption-hint', 'Space → on · ← back · Esc'));
+    else parts.push(el('span', 'board-caption-hint', 'Space → on · ← back · L P H: the pen · Esc'));
     this.caption.replaceChildren(...parts);
   }
   presentKey(e) {
@@ -2037,6 +2059,7 @@ export class Board {
     if (k === 'Home') {
       handled();
       const p = this.presenting;
+      this.pen.clear();
       while (p.back.length) Object.assign(p, p.back.pop());
       p.ended = false;
       this.showStep();

@@ -2517,6 +2517,15 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 .board-caption-n { color: var(--fg-faint); font-size: 12px; }
 .board-caption-hint { color: var(--fg-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .board-presenting .board-world { transition: none; } }
+.board-marks { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.board-mark { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.board-mark-mark { opacity: .5; }
+.board-mark-laser { filter: drop-shadow(0 0 3px #ff3b3b) drop-shadow(0 0 7px rgba(255, 59, 59, .55)); }
+.board.board-penning, .board.board-penning .board-node, .board.board-penning .board-edge, .board.board-penning .board-label { cursor: crosshair; }
+.board-pen-bar { position: absolute; left: 14px; bottom: 14px; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 8px;
+  background: var(--bg-2); border: 1px solid var(--border); box-shadow: 0 2px 10px rgba(0, 0, 0, .18); z-index: 3; }
+.board-pen-bar[hidden], .board-pen-inks[hidden] { display: none; }
+.board-pen-inks { display: inline-flex; align-items: center; margin-left: 4px; }
 /* A board in a note: its picture. */
 .board-embed img { max-width: 100%; }
 

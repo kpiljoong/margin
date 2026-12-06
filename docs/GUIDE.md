@@ -843,6 +843,7 @@ A **board** is a quick drawing for a meeting or an explanation: boxes put down a
 - **Copy as image**: ⧉ in the toolbar (or ⇧⌥C) copies the selected boxes — or all of it — as a PNG, in the theme's colours; the ⋯ menu has SVG, and saving either into `assets/`.
 - **In a note**: `![[name.board.canvas]]` shows the board as a picture in the preview (⋯ › Copy its embed link); a click opens it.
 - **Present**: ▶ (or ⌥P, palette *Board: present it*) shows the board full screen a box at a time, from the selected box (or the first one no arrow leads to), along its arrows: the box large, where it goes next beside it, the way here faint. Space or → on, ← back, Esc to stop; where it branches, the caption numbers the ways and a number takes one — the others come after the end of it.
+- **The meeting pen**: ✎ in the toolbar (or ⌥M) draws over the board while you talk it through — **L** a laser whose trail fades at once, **P** a pen (1–4 its colour), **H** a highlighter. None of it is saved: the file is untouched and the board's ⌘Z doesn't see it. **X** clears it all, ⌘Z takes back the last mark, Esc puts the pen away with its marks. The marks stay where they were drawn as you zoom or move about (Space-drag still moves). Presenting, L P H take up a tool at once and a click draws instead of stepping on; each step clears the marks, and Esc puts the pen away before it stops presenting.
 
 ## Git (local only)
 
