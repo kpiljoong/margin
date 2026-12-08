@@ -2,7 +2,7 @@
 
 A lightweight, local-first Markdown notes app where **the text is yours and the margin is the agent's**: an AI agent marks up your notes like an editor, and the text changes only when you accept a mark.
 
-![The red pen: an agent's proofreading marked on the note, its reasons in the margin; each mark is accepted or rejected before anything is applied](docs/images/redpen.png)
+![The red pen: an agent is asked to proofread a note; its marks come back on the note with the reasons in the margin; two are accepted, one rejected, and only those two change the note](docs/images/redpen.gif)
 
 - **Plain files.** Your notes are ordinary `.md` files in any folder — no database, no account, no sync.
 - **Delegate, then review.** Ask an agent (Claude Code, Codex, or any CLI) to do something with your notes. It works on a copy; you see its changes marked on the note with a red pen (or as a diff) and apply only the marks you accept.
