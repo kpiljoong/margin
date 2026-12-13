@@ -257,7 +257,8 @@ Quick keys for a meeting:
 |---|---|
 | ⌘⇧X (⌥X p d) | strike the selection, or the line you're on and go to the next; again: unstrike |
 | ⌘⌥R (⌥X p r) | replace: strike the selection (or the word) and type the new words after it |
-| ⌘⌥M (⌥X p c) | a comment on the selection (or the line) in the margin; on a comment: a reply |
+| ⌘⌥M (⌥X p c) | a comment on the selection (or the line) in the margin; on a comment: a reply. In the preview: on the words picked there |
+| ⌘⇧C (⌥X p l) | the comments view: all of this note's comments, to copy for an agent (⌥X p y copies them) |
 | ⌥X p n / p N | next / previous comment |
 | ⌥X p x | resolve the comment you're on (Undo in the message); ⌥X p h shows the resolved ones |
 | ⌥X p v | review your suggestions |
@@ -266,6 +267,22 @@ Quick keys for a meeting:
 | ⌘⇧M (⌥X p m, ⌥X t m) | meeting mode on / off |
 
 A comment may start with who said it, `@Mina …` (Tab completes a name used before), and 🕑 adds the time (remembered). Comments are kept beside the note, in `.agent-notes/comments/<note>.json`, never in its text; they go with a renamed note, have replies, and are resolved, not deleted. An agent asked about the note reads the open ones.
+
+**Comments from the preview, for an agent of your own.** Reading a note an agent wrote, pick the words you have a question about in the preview — a word, a phrase, a few lines — and press ⌘⌥M: a box opens under them (Enter keeps the comment, Esc lets it go). The comment is on those words as the note has them (a link or **bold** in them included), so it stays with them as the note changes. The preview marks the words of each open comment; a click on them shows the comment. **✍** in the bar on the left (⌘⇧C) lists the note's comments in its order, each with its line, the heading it is under, the words and what you said; a click goes to it, ✓ resolves it. **Copy for an agent** (⧉; ⌥X p y) puts them all on the clipboard, to paste to an agent opened elsewhere (Claude Code in a terminal, say):
+
+```
+Comments on /Users/you/notes/Launch plan.md (2). Each is on the quoted words of the note, at that line.
+
+1. Line 5 · under “Launch plan”
+   > slow on [phones](https://example.com)
+   Which phones? Add the numbers.
+
+2. Line 12 · under “Next”
+   > Friday
+   Which Friday? A date.
+```
+
+Resolve the ones it has dealt with: the next copy has only those left.
 
 **Meeting mode** is for sharing the screen: large text, the line you're on highlighted, the marks heavier, and nothing else — no file tree, tabs, toolbar or path; the title says only "Margin", and the status bar shows only the pen and the keys. The same key leaves it, as it was.
 

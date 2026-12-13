@@ -3,7 +3,8 @@ import { glide, hold, enter } from './motion.js';
 import { parseXywh, cropParts } from './regions.js';
 import { store } from './store.js';
 import { linkAt } from './links.js';
-import { PreviewFind } from './previewfind.js';
+import { PreviewFind, findRanges } from './previewfind.js';
+import { anchorOf, sourceRange, previewPieces, inOrder, forAgent } from './comment-list.js';
 import { openLeader, linkHints, pickHint } from './leader.js';
 import { Macros, Stop as MacroStop, describe as describeMacro } from './macro.js';
 import { parseMacros, withMacro, MACROS_FILE, MACROS_STARTER } from './macrotext.js';
@@ -1248,7 +1249,7 @@ function renderSidebar() {
   const oldBody = sb.dataset.view === S.view && sb.querySelector('.panel-body');
   if (oldBody) hold(oldBody, 'tree-pill', sb); else sb.glideAt = null;
   sb.dataset.view = S.view;
-  sb.replaceChildren(...(S.view === 'search' ? searchPanel() : S.view === 'agent' ? agentPanel() : S.view === 'git' ? gitPanel() : filesPanel()));
+  sb.replaceChildren(...(S.view === 'search' ? searchPanel() : S.view === 'agent' ? agentPanel() : S.view === 'git' ? gitPanel() : S.view === 'comments' ? commentsPanel() : filesPanel()));
   const body = sb.querySelector('.panel-body');
   if (body && keep) body.scrollTop = keep;
   if (shown && S.settings.followTab) sb.querySelector('.tree-row.active[data-path]')?.scrollIntoView({ block: 'nearest' });
@@ -2204,6 +2205,7 @@ function renderPreview(tab) {
   if (p.querySelector('.drawing-embed:not(.ready)')) fillDrawingEmbeds(p);
   if (p.querySelector('.mmd-embed.loading')) fillMermaidEmbeds(p).then(() => renderDiagrams(p));
   if (tab.pfind?.open) tab.pfind.run(false);
+  paintPreviewComments();
 }
 
 // ⌘F: in Preview, find in the rendered note (it stays in Preview); in Edit
@@ -3424,6 +3426,9 @@ function searchFor(q) {
 }
 
 function previewClick(e, tab) {
+  // The words of a comment: the comment, in the comments view.
+  const said = !e.target.closest('a, button, input, img, summary, .pv-note') && commentAtPoint(tab, e);
+  if (said) { tab.noteCur = said.id; paintPreviewComments(); showComments(tab); return; }
   // A picture in the note: shown larger (not a diagram or drawing, which have
   // their own view, nor a picture that is a link).
   const pic = e.target.closest('img');
@@ -9230,29 +9235,142 @@ async function loadComments(tab) {
   tab.commentsLoading = false;
   drawNotes(tab);
   renderStatus();
+  commentsChanged();
 }
 
 function keepComments(tab) {
   drawNotes(tab);
   renderStatus();
+  commentsChanged();
   api('PUT', '/api/comments', { path: tab.path, comments: tab.comments }).catch((e) => toast(`Comment not kept: ${e.message}`, 'error'));
 }
 
-// Where a comment is in the text: its words, the nearest to its line.
-function anchorOf(text, c) {
-  let want = 0;
-  for (let i = 0; i < (c.line || 0) && want >= 0; i++) want = text.indexOf('\n', want) + 1 || -1;
-  if (want < 0) want = text.length;
-  for (const q of [c.quote, ...(c.alts || [])]) {
-    if (!q) continue;
-    let best = -1;
-    for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + 1)) {
-      if (best < 0 || Math.abs(i - want) < Math.abs(best - want)) best = i;
-      if (i > want) break;
+function commentsChanged() {
+  paintPreviewComments();
+  if (S.view === 'comments' && !$('#app').classList.contains('no-sidebar')) renderSidebar();
+}
+
+// ---- comments in the preview: the words of each open comment painted
+// (the CSS Custom Highlight API: the preview's markup isn't touched); a
+// click on them shows the comment in the comments view.
+
+// [[comment, Range]] of a tab's preview: each line of its words, in the
+// block nearest the line it is on.
+function commentRanges(tab) {
+  const p = tab.previewEl;
+  const v = tab.content ?? '';
+  const out = [];
+  for (const c of openComments(tab)) {
+    const at = anchorOf(v, c);
+    if (!at) continue;
+    const line = v.slice(0, at[0]).split('\n').length - 1;
+    for (const piece of previewPieces(v, at[0], at[1])) {
+      let best = null;
+      let gap = Infinity;
+      for (const r of findRanges(p, piece, { caseSensitive: true })) {
+        const el = r.startContainer.parentElement?.closest('[data-line]');
+        const d = el ? Math.abs(Number(el.dataset.line) - line) : 1e6;
+        if (d < gap) { gap = d; best = r; }
+      }
+      if (best) out.push([c, best]);
     }
-    if (best >= 0) return [best, best + q.length];
   }
-  return null;
+  return out;
+}
+
+function paintPreviewComments() {
+  if (typeof Highlight !== 'function' || !globalThis.CSS?.highlights) return;
+  const all = [];
+  const cur = [];
+  for (const t of S.tabs) {
+    t.pvRanges = null;
+    if (t.kind !== 'file' || !t.comments || !t.previewEl?.isConnected || t.previewEl.classList.contains('mine') || !isNote(t.path)) continue;
+    t.pvRanges = commentRanges(t);
+    for (const [c, r] of t.pvRanges) (c.id === t.noteCur ? cur : all).push(r);
+  }
+  CSS.highlights.set('margin-comment', new Highlight(...all));
+  CSS.highlights.set('margin-comment-cur', new Highlight(...cur));
+}
+
+// The comment whose words were clicked in the preview, if any.
+function commentAtPoint(tab, e) {
+  if (!tab.pvRanges?.length || window.getSelection()?.isCollapsed === false) return null;
+  const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
+  if (!pos) return null;
+  const hit = tab.pvRanges.filter(([, r]) => { try { return r.isPointInRange(pos.offsetNode, pos.offset); } catch { return false; } });
+  return (hit.find(([c]) => c.id !== tab.noteCur) || hit[0])?.[0] || null;
+}
+
+// ---- the comments view (✍): the open note's comments in its order, each
+// with its line, section and words; a click goes to it; ⧉ copies them all
+// for an agent (one opened elsewhere): the note's path, and for each where
+// it is, the words it is on and what it says.
+
+function showComments(tab = fileTab()) {
+  if (S.view !== 'comments' || $('#app').classList.contains('no-sidebar')) showView('comments');
+  else renderSidebar();
+  if (tab && !tab.comments && isNote(tab.path)) loadComments(tab);
+}
+
+function commentsPanel() {
+  const tab = fileTab();
+  const note = tab && isNote(tab.path);
+  const v = tab?.editor?.value ?? tab?.content ?? '';
+  const list = note && tab.comments ? inOrder(v, tab.comments, { resolved: !!tab.showResolved }) : [];
+  const closed = note ? (tab.comments || []).filter((c) => c.resolved).length : 0;
+  const open = list.filter((x) => !x.c.resolved).length;
+  const head = h('div', { class: 'panel-head' },
+    h('span', { class: 'title' }, 'Comments'),
+    closed ? h('button', { class: `icon-btn${tab.showResolved ? ' on' : ''}`, title: `${tab.showResolved ? 'Hide' : 'Show'} the resolved ones (${closed})`, 'aria-pressed': String(!!tab.showResolved), onclick: () => { tab.showResolved = !tab.showResolved; drawNotes(tab); renderSidebar(); } }, '✓') : null,
+    h('button', { class: 'icon-btn', title: 'Copy them for an agent (the note’s path, and each comment with its line and words)', disabled: !open, onclick: () => copyComments(tab) }, '⧉'));
+  const body = h('div', { class: 'panel-body cmt-body' });
+  if (!note) body.append(h('div', { class: 'empty' }, 'Open a note to see its comments.'));
+  else if (!tab.comments) { body.append(h('div', { class: 'empty' }, 'Reading the comments…')); loadComments(tab); }
+  else if (!list.length) body.append(h('div', { class: 'empty' }, `No comments on ${stem(tab.path)} yet. Pick words in the preview (or the editor) and press ${kbd('comment') || '⌘⌥M'}.`));
+  else {
+    body.append(h('div', { class: 'cmt-sum' },
+      h('span', { class: 'grow', title: tab.path }, `${open} open${list.length > open ? `, ${list.length - open} resolved` : ''}`),
+      h('button', { class: 'btn small', disabled: !open, onclick: () => copyComments(tab) }, 'Copy for an agent')));
+    for (const { c, line, at, end, section } of list) {
+      const row = h('div', { class: `cmt-row${c.id === tab.noteCur ? ' cur' : ''}${c.resolved ? ' resolved' : ''}${line == null ? ' lost' : ''}`, 'data-id': c.id, tabindex: '0',
+        onclick: (e) => { if (!e.target.closest('button')) gotoComment(tab, c); },
+        onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); gotoComment(tab, c); } } },
+      h('div', { class: 'cmt-where' }, line == null ? 'Words no longer in the note' : `Line ${line + 1}${section ? ` · ${section}` : ''}`,
+        h('span', { class: 'grow' }),
+        h('button', { class: 'mnote-btn', title: c.resolved ? 'Open again' : 'Resolve (close)', onclick: () => resolveNote(tab, c) }, c.resolved ? '↺' : '✓')),
+      h('div', { class: 'cmt-quote', title: c.quote || '' }, line == null ? (c.quote || '').replace(/\s+/g, ' ').trim() : previewPieces(v, at, end).join(' \u2026 ')),
+      h('div', { class: 'cmt-text' }, c.speaker ? h('span', { class: 'mnote-who' }, `@${c.speaker} `) : null, c.comment),
+      (c.replies || []).map((r) => h('div', { class: 'cmt-reply' }, r.speaker ? h('span', { class: 'mnote-who' }, `@${r.speaker} `) : null, r.text)));
+      body.append(row);
+    }
+  }
+  requestAnimationFrame(() => body.querySelector('.cmt-row.cur')?.scrollIntoView({ block: 'nearest' }));
+  return [head, body];
+}
+
+// To a comment: its words in the preview (in view, marked) and the editor's.
+function gotoComment(tab, c) {
+  tab.noteCur = c.id;
+  if (groupMode(tab) !== 'preview' && tab.editor) gotoNote(tab, c, false);
+  paintPreviewComments();
+  const r = tab.pvRanges?.find(([x]) => x.id === c.id)?.[1];
+  if (r && tab.previewEl?.isConnected) {
+    const p = tab.previewEl;
+    const top = r.getBoundingClientRect().top - p.getBoundingClientRect().top + p.scrollTop;
+    p.scrollTo({ top: Math.max(0, top - p.clientHeight / 3), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  renderSidebar();
+}
+
+function copyComments(tab = fileTab()) {
+  if (!tab || !isNote(tab.path)) { toast('Open a note first.'); return; }
+  if (!tab.comments) { loadComments(tab).then(() => copyComments(tab)); return; }
+  const v = tab.editor?.value ?? tab.content ?? '';
+  const where = S.info?.root ? fullPath(tab.path) : tab.path;
+  const text = forAgent(where, v, tab.comments);
+  if (!text) { toast('No open comments on this note to copy.'); return; }
+  const n = openComments(tab).length;
+  navigator.clipboard.writeText(text).then(() => toast(`Copied ${n} comment${n === 1 ? '' : 's'} — paste them to your agent`), (e) => toast(e.message, 'error'));
 }
 
 const drawNotesSoon = debounce((tab) => drawNotes(tab), 120);
@@ -10485,6 +10603,16 @@ function gotoNote(tab, c, focus = true) {
 // A comment (or reply) being written, in the margin where it will be:
 // "@name" first says who said it; the clock adds the time.
 function writeNote(tab, from, to, { placeholder, done }) {
+  const { box, input } = noteBox(tab, { placeholder, done, after: () => { tab.draft = null; drawNotes(tab); tab.editor.focus(); } });
+  tab.draft = { from, to, el: box, cur: true };
+  const ed = tab.editor;
+  ed.setNotes([...ed.notes.filter((n) => !n.el.classList.contains('draft')), tab.draft]);
+  requestAnimationFrame(() => input.focus());
+}
+
+// The box a comment is written in: Enter keeps it (done), Esc lets it go;
+// either way after() — it is put away.
+function noteBox(tab, { placeholder, done, after }) {
   let timeOn = store.getItem('an.commentTime') !== 'false';
   const input = h('input', { class: 'mnote-input', placeholder, spellcheck: false });
   const clock = h('button', { class: `mnote-btn clock${timeOn ? ' on' : ''}`, title: 'Add the time (on / off)', onmousedown: (e) => e.preventDefault(),
@@ -10494,13 +10622,11 @@ function writeNote(tab, from, to, { placeholder, done }) {
   const finish = (keep) => {
     if (over) return;
     over = true;
-    tab.draft = null;
     const v = input.value.trim();
     const m = /^@(\S+)\s*/u.exec(v);
     const text = m ? v.slice(m[0].length).trim() : v;
+    after();
     if (keep && text) done({ text, speaker: m?.[1], time: timeOn ? localStamp() : undefined });
-    drawNotes(tab);
-    tab.editor.focus();
   };
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
@@ -10517,9 +10643,53 @@ function writeNote(tab, from, to, { placeholder, done }) {
     }
   });
   input.addEventListener('blur', () => setTimeout(() => { if (!box.contains(document.activeElement)) finish(true); }, 120));
-  tab.draft = { from, to, el: box, cur: true };
-  const ed = tab.editor;
-  ed.setNotes([...ed.notes.filter((n) => !n.el.classList.contains('draft')), tab.draft]);
+  return { box, input };
+}
+
+// The words picked in a tab's preview, if the selection is there: the
+// text as it reads and the source line of the block it starts in.
+function previewPick(tab) {
+  const p = tab?.previewEl;
+  const sel = window.getSelection();
+  if (!p?.isConnected || !sel || sel.isCollapsed || !sel.rangeCount || !p.contains(sel.anchorNode) || !p.contains(sel.focusNode)) return null;
+  const range = sel.getRangeAt(0);
+  const start = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+  const block = start?.closest('[data-line]');
+  const text = sel.toString();
+  return text.trim() ? { text, line: block ? Number(block.dataset.line) || 0 : 0, range: range.cloneRange() } : null;
+}
+
+// ⌘⌥M with words picked in the preview: a comment on those words of the
+// note as written, written in a box under them; the preview stays.
+function commentInPreview(tab, pick) {
+  const v = tab.editor?.value ?? tab.content;
+  const r = sourceRange(v, pick.line, pick.text);
+  if (!r) { toast('Those words aren’t found in the note as written: pick words in one paragraph, or comment in the editor.'); return; }
+  const [a, b] = r;
+  const quote = v.slice(a, b).slice(0, 2000);
+  const line = v.slice(0, a).split('\n').length - 1;
+  const p = tab.previewEl;
+  tab.pvDraft?.remove();
+  // The words stay marked while the comment is written (the selection goes with the focus).
+  if (typeof Highlight === 'function') CSS.highlights.set('margin-comment-new', new Highlight(pick.range));
+  const { box, input } = noteBox(tab, {
+    placeholder: 'Comment… (@name who said it)',
+    after: () => { box.remove(); tab.pvDraft = null; CSS.highlights?.delete('margin-comment-new'); p.focus({ preventScroll: true }); },
+    done: ({ text, speaker, time }) => {
+      const c = { id: Math.random().toString(36).slice(2, 10), quote, alts: [], line, comment: text, speaker, time, replies: [] };
+      (tab.comments ||= []).push(c);
+      tab.noteCur = c.id;
+      keepComments(tab);
+      toast(`Comment kept · ${kbd('comments') || 'the ✍ view'}: all of them`);
+    },
+  });
+  box.classList.add('pv-note');
+  const pr = p.getBoundingClientRect();
+  const rr = pick.range.getBoundingClientRect();
+  box.style.top = `${rr.bottom - pr.top + p.scrollTop + 6}px`;
+  box.style.left = `${Math.max(8, Math.min(rr.left - pr.left + p.scrollLeft, p.clientWidth - 300))}px`;
+  p.append(box);
+  tab.pvDraft = box;
   requestAnimationFrame(() => input.focus());
 }
 
@@ -10527,6 +10697,9 @@ function commentHere(tab = fileTab()) {
   if (!tab || !isNote(tab.path)) { toast('Comments are for notes: open one first.'); return; }
   if (tab.draft) return;
   const ed = editorFor(tab);
+  const pick = !ed.tracking && previewPick(tab);
+  if (pick) { commentInPreview(tab, pick); return; }
+  if (!editorShown(tab) && !ed.tracking) { toast('Pick the words to comment on in the preview, then press it again.'); return; }
   if (!editorShown(tab)) setMode('edit');
   const v = ed.value;
   let a = ed.selectionStart;
@@ -10765,6 +10938,7 @@ const ACTIONS = {
   suggest: () => toggleSuggest(),
   'replace-sel': () => replaceSel(),
   comment: () => commentHere(),
+  comments: () => showComments(),
   meeting: toggleMeeting,
   'meeting-decision': () => classifyHere('decision'),
   'meeting-todo': () => classifyHere('todo'),
@@ -10917,6 +11091,8 @@ function defaultLeaderTree() {
       { key: 'c', label: 'Comment…', cmd: 'Comment on the selection or the line', when: () => note, run: () => commentHere(tab) },
       { key: 'n', label: 'Next comment', cmd: 'Pen: next comment', when: () => note && openComments(tab).length > 0, run: () => stepNote(tab, 1) },
       { key: 'N', label: 'Previous comment', cmd: 'Pen: previous comment', when: () => note && openComments(tab).length > 0, run: () => stepNote(tab, -1) },
+      { key: 'l', label: 'All comments (list)', cmd: 'Comments: show the comments of this note', when: () => note, run: () => showComments(tab) },
+      { key: 'y', label: 'Copy the comments for an agent', cmd: 'Comments: copy them for an agent (path, line, words)', when: () => note && openComments(tab).length > 0, run: () => copyComments(tab) },
       { key: 'x', label: 'Resolve the comment here', cmd: 'Pen: resolve the comment here', when: () => note && openComments(tab).length > 0, run: () => { const c = commentAt(tab); if (c) resolveNote(tab, c); else toast('No comment here'); } },
       { key: 'h', label: tab?.showResolved ? 'Hide resolved comments' : 'Show resolved comments', cmd: 'Pen: show / hide resolved comments', when: () => note && !!tab.comments?.some((c) => c.resolved), run: () => { tab.showResolved = !tab.showResolved; drawNotes(tab); } },
       { key: 'v', label: 'Review my suggestions (y n A a)', cmd: 'Review your suggestions on this note', when: () => note && !!(tab.proof || proofRun(tab)), run: () => reviewSuggestions(tab) },

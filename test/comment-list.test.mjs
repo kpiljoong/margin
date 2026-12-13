@@ -1,0 +1,96 @@
+// node --test (npm test): comments from the preview and for an agent
+// (public/comment-list.js) — words picked as they read found in the note as
+// written, a comment's words as the preview shows them, the copy for an agent.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sourceRange, plainOf, previewPieces, sectionOf, forAgent, inOrder } from '../public/comment-list.js';
+
+const NOTE = [
+  '# Launch plan', //                              0
+  '',
+  'We want to use the **beta list** before the launch.', // 2
+  '',
+  'The sign-up form is slow on [phones](https://x.y) and [[Tablets|tablets]].', // 4
+  '',
+  '## Next',
+  '- [ ] Make the form `shorter`', // 7
+  '- Decide by Friday',
+  '',
+  'The sign-up form is slow on desktops too.', // 10
+].join('\n');
+
+const at = (r) => (r ? NOTE.slice(r[0], r[1]) : null);
+
+test('words picked in the preview: found in the note as written, marks and links inside', () => {
+  assert.equal(at(sourceRange(NOTE, 2, 'beta list before')), '**beta list** before');
+  assert.equal(at(sourceRange(NOTE, 2, 'beta list')), '**beta list**');
+  assert.equal(at(sourceRange(NOTE, 4, 'slow on phones and tablets')), 'slow on [phones](https://x.y) and [[Tablets|tablets]]');
+  assert.equal(at(sourceRange(NOTE, 4, 'tablets')), '[[Tablets|tablets]]');
+  assert.equal(at(sourceRange(NOTE, 4, 'phones')), '[phones](https://x.y)');
+  assert.equal(at(sourceRange(NOTE, 7, 'Make the form shorter')), 'Make the form `shorter`');
+  assert.equal(at(sourceRange(NOTE, 0, 'Launch plan')), 'Launch plan');
+});
+
+test('words picked twice in the note: the one in the block they were picked in', () => {
+  const first = sourceRange(NOTE, 4, 'The sign-up form is slow on');
+  const second = sourceRange(NOTE, 10, 'The sign-up form is slow on');
+  assert.equal(NOTE.slice(0, first[0]).split('\n').length - 1, 4);
+  assert.equal(NOTE.slice(0, second[0]).split('\n').length - 1, 10);
+});
+
+test('across blocks, and white space as one space; not found → null', () => {
+  assert.equal(at(sourceRange(NOTE, 6, 'Next Make the form')), 'Next\n- [ ] Make the form');
+  assert.equal(at(sourceRange(NOTE, 2, '  beta\n list ')), '**beta list**');
+  assert.equal(sourceRange(NOTE, 2, 'not in it'), null);
+  assert.equal(sourceRange(NOTE, 2, '  '), null);
+});
+
+test('Korean words, a picture left out', () => {
+  const src = '회의 **결정** 사항 ![a](p.png) 끝';
+  assert.equal(plainOf(src)[0], '회의 결정 사항 끝');
+  assert.equal(src.slice(...sourceRange(src, 0, '결정 사항')), '**결정** 사항');
+});
+
+test('a comment’s words as the preview shows them, a line at a time', () => {
+  assert.deepEqual(previewPieces('**beta** list\n- [ ] Make the `form`\n\n'), ['beta list', 'Make the form']);
+  assert.deepEqual(previewPieces('[[Tablets|tablets]] and [phones](u)'), ['tablets and phones']);
+  // A part of the note, half a link in it: read as the note reads.
+  assert.deepEqual(previewPieces(NOTE, NOTE.indexOf('slow on'), NOTE.indexOf('tablets]]') + 7), ['slow on phones and tablets']);
+  assert.deepEqual(previewPieces(NOTE, NOTE.indexOf('Next'), NOTE.indexOf(' the form')), ['Next', 'Make']);
+});
+
+test('the section a line is under, not a # in a code block', () => {
+  assert.equal(sectionOf(NOTE, 2), 'Launch plan');
+  assert.equal(sectionOf(NOTE, 8), 'Next');
+  assert.equal(sectionOf('# A\n```\n# not\n```\nx', 4), 'A');
+  assert.equal(sectionOf('x', 0), '');
+});
+
+test('for an agent: in the note’s order, line, section, words, replies; resolved left out', () => {
+  const comments = [
+    { id: 'b', quote: 'Decide by Friday', line: 8, comment: 'Which Friday?', replies: [{ speaker: 'Mina', text: 'the 18th' }] },
+    { id: 'a', quote: 'beta list**', line: 2, comment: 'How many people?', speaker: 'Ethan' },
+    { id: 'c', quote: 'gone words', line: 3, comment: 'Lost one' },
+    { id: 'd', quote: 'Launch plan', line: 0, comment: 'done', resolved: '2026-12-14 10:00' },
+  ];
+  assert.deepEqual(inOrder(NOTE, comments).map((x) => x.c.id), ['a', 'b', 'c']);
+  assert.equal(forAgent('plans/Launch plan.md', NOTE, comments), [
+    'Comments on plans/Launch plan.md (3). Each is on the quoted words of the note, at that line.',
+    '',
+    '1. Line 3 · under “Launch plan”',
+    '   > **beta list**',
+    '   @Ethan: How many people?',
+    '',
+    '2. Line 9 · under “Next”',
+    '   > Decide by Friday',
+    '   Which Friday?',
+    '   ↳ @Mina: the 18th',
+    '',
+    '3. Words no longer in the note',
+    '   > gone words',
+    '   Lost one',
+    '',
+  ].join('\n'));
+  assert.equal(forAgent('x.md', NOTE, [comments[3]]), '');
+  assert.match(forAgent('x.md', NOTE, [comments[3]], { resolved: true }), /1\. Line 1 · under “Launch plan” \(resolved\)/);
+});

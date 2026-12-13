@@ -2572,3 +2572,21 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 .wiki-relrow.wiki-unused { opacity: .6; }
 .wiki-relname { font-family: var(--mono); color: var(--accent); white-space: pre; }
 .wiki-relfrom { color: var(--fg); }
+
+/* Comments from the preview (⌘⌥M on words picked there) and the comments view (✍). */
+::highlight(margin-comment) { background-color: color-mix(in srgb, var(--pen-me) 16%, transparent); text-decoration: underline 2px color-mix(in srgb, var(--pen-me) 70%, transparent); text-underline-offset: 3px; }
+::highlight(margin-comment-cur) { background-color: color-mix(in srgb, var(--pen-me) 34%, transparent); text-decoration: underline 2px var(--pen-me); text-underline-offset: 3px; }
+::highlight(margin-comment-new) { background-color: color-mix(in srgb, var(--pen-me) 28%, transparent); }
+.mnote.pv-note { position: absolute; left: auto; right: auto; width: 290px; z-index: 4; border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / .18); cursor: default; }
+.cmt-sum { display: flex; align-items: center; gap: 8px; padding: 8px 12px 6px; font-size: 12px; color: var(--fg-dim); }
+.cmt-sum .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmt-row { margin: 4px 8px 6px; padding: 5px 8px 7px 10px; border-left: 2px solid var(--pen-me); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--pen-me) 5%, transparent); cursor: pointer; outline: none; }
+.cmt-row:hover, .cmt-row:focus-visible { background: color-mix(in srgb, var(--pen-me) 10%, transparent); }
+.cmt-row.cur { background: color-mix(in srgb, var(--pen-me) 16%, transparent); }
+.cmt-row.resolved { opacity: .55; }
+.cmt-row.lost { border-left-style: dashed; }
+.cmt-where { display: flex; align-items: center; gap: 4px; min-height: 18px; font-size: 11px; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+.cmt-where .grow { flex: 1; }
+.cmt-quote { margin: 2px 0 4px; padding-left: 7px; border-left: 2px solid var(--border); color: var(--fg-dim); font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.cmt-text { color: var(--pen-me); font: 14.5px/1.35 var(--hand-me); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmt-reply { margin-top: 3px; padding-left: 10px; color: var(--fg-dim); font-size: 12px; overflow-wrap: anywhere; }
