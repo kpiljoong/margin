@@ -3,7 +3,7 @@
 // written, a comment's words as the preview shows them, the copy for an agent.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sourceRange, plainOf, previewPieces, sectionOf, forAgent, inOrder } from '../public/comment-list.js';
+import { sourceRange, plainOf, previewPieces, sectionOf, forAgent, inOrder, placeOf } from '../public/comment-list.js';
 
 const NOTE = [
   '# Launch plan', //                              0
@@ -75,22 +75,30 @@ test('for an agent: in the note’s order, line, section, words, replies; resolv
   ];
   assert.deepEqual(inOrder(NOTE, comments).map((x) => x.c.id), ['a', 'b', 'c']);
   assert.equal(forAgent('plans/Launch plan.md', NOTE, comments), [
-    'Comments on plans/Launch plan.md (3). Each is on the quoted words of the note, at that line.',
+    'Comments on plans/Launch plan.md (3). Each gives where it is in the note, the text it is on, and the comment.',
     '',
-    '1. Line 3 · under “Launch plan”',
-    '   > **beta list**',
-    '   @Ethan: How many people?',
+    '1. Line 3, col 20–32 · under “Launch plan”',
+    '   Text: “**beta list**”',
+    '   Comment (@Ethan): How many people?',
     '',
-    '2. Line 9 · under “Next”',
-    '   > Decide by Friday',
-    '   Which Friday?',
-    '   ↳ @Mina: the 18th',
+    '2. Line 9, col 3–18 · under “Next”',
+    '   Text: “Decide by Friday”',
+    '   Comment: Which Friday?',
+    '   Reply (@Mina): the 18th',
     '',
-    '3. Words no longer in the note',
-    '   > gone words',
-    '   Lost one',
+    '3. Text no longer in the note',
+    '   Text: “gone words”',
+    '   Comment: Lost one',
     '',
   ].join('\n'));
   assert.equal(forAgent('x.md', NOTE, [comments[3]]), '');
-  assert.match(forAgent('x.md', NOTE, [comments[3]], { resolved: true }), /1\. Line 1 · under “Launch plan” \(resolved\)/);
+  assert.match(forAgent('x.md', NOTE, [comments[3]], { resolved: true }), /1\. Line 1, col 3–13 · under “Launch plan” \(resolved\)/);
+});
+
+test('where words are, as an editor counts: a column, a span of columns, lines', () => {
+  const src = 'ab\ncdef\ngh';
+  assert.equal(placeOf(src, 3, 4), 'Line 2, col 1');
+  assert.equal(placeOf(src, 4, 7), 'Line 2, col 2–4');
+  assert.equal(placeOf(src, 1, 5), 'Lines 1–2');
+  assert.equal(placeOf(src, 0, 2), 'Line 1, col 1–2');
 });

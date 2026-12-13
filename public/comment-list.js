@@ -168,20 +168,36 @@ export function inOrder(src, comments, { resolved = false } = {}) {
   }).sort((a, b) => a.at - b.at);
 }
 
-// For an agent: the note's path, then each comment with where it is and
-// the words it is on, its replies under it.
+// Where [a, b) is in src, as an editor counts (1-based, the end the last
+// letter): "Line 5, col 23–61", or "Lines 5–7" across lines.
+export function placeOf(src, a, b) {
+  const lineOf = (i) => src.slice(0, i).split('\n').length;
+  const colOf = (i) => i - src.lastIndexOf('\n', i - 1);
+  const l1 = lineOf(a);
+  const l2 = lineOf(Math.max(a, b - 1));
+  if (l1 !== l2) return `Lines ${l1}–${l2}`;
+  const c1 = colOf(a);
+  const c2 = colOf(Math.max(a, b - 1));
+  return c1 === c2 ? `Line ${l1}, col ${c1}` : `Line ${l1}, col ${c1}–${c2}`;
+}
+
+// For an agent: the note's path, then each comment with where it is, the
+// text it is on and what it says, its replies under it — each a label of
+// its own (a "> " quote would take the comment under it into the quote
+// where Markdown is shown).
 export function forAgent(path, src, comments, opts = {}) {
   const list = inOrder(src, comments, opts);
   if (!list.length) return '';
-  const out = [`Comments on ${path} (${list.length}). Each is on the quoted words of the note, at that line.`, ''];
+  const out = [`Comments on ${path} (${list.length}). Each gives where it is in the note, the text it is on, and the comment.`, ''];
+  const who = (x) => (x.speaker ? ` (@${x.speaker})` : '');
   list.forEach(({ c, line, at, end, section }, n) => {
-    const where = line == null ? 'Words no longer in the note' : `Line ${line + 1}${section ? ` · under “${section}”` : ''}`;
     // The words as they are in the note now, their marks whole.
-    const words = line == null ? c.quote || '' : src.slice(...widen(src, at, end));
+    const span = line == null ? null : widen(src, at, end);
+    const where = span ? `${placeOf(src, ...span)}${section ? ` · under “${section}”` : ''}` : 'Text no longer in the note';
     out.push(`${n + 1}. ${where}${c.resolved ? ' (resolved)' : ''}`);
-    out.push(`   > ${oneLine(words, 400)}`);
-    out.push(`   ${c.speaker ? `@${c.speaker}: ` : ''}${c.comment}`);
-    for (const r of c.replies || []) out.push(`   ↳ ${r.speaker ? `@${r.speaker}: ` : ''}${r.text}`);
+    out.push(`   Text: “${oneLine(span ? src.slice(...span) : c.quote || '', 400)}”`);
+    out.push(`   Comment${who(c)}: ${c.comment}`);
+    for (const r of c.replies || []) out.push(`   Reply${who(r)}: ${r.text}`);
     out.push('');
   });
   return out.join('\n').trimEnd() + '\n';

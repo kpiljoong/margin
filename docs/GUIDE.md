@@ -271,16 +271,18 @@ A comment may start with who said it, `@Mina …` (Tab completes a name used bef
 **Comments from the preview, for an agent of your own.** Reading a note an agent wrote, pick the words you have a question about in the preview — a word, a phrase, a few lines — and press ⌘⌥M, or right-click them › **Comment on these words…**: a box opens under them (Enter keeps the comment, Esc lets it go). The comment is on those words as the note has them (a link or **bold** in them included), so it stays with them as the note changes. The preview marks the words of each open comment; a click on them shows the comment, a right click shows it or resolves it. **✍** in the bar on the left (⌘⇧C) lists the note's comments in its order, each with its line, the heading it is under, the words and what you said; a click goes to it, ✓ resolves it. **Copy for an agent** (⧉; ⌥X p y) puts them all on the clipboard, to paste to an agent opened elsewhere (Claude Code in a terminal, say):
 
 ```
-Comments on /Users/you/notes/Launch plan.md (2). Each is on the quoted words of the note, at that line.
+Comments on /Users/you/notes/Launch plan.md (2). Each gives where it is in the note, the text it is on, and the comment.
 
-1. Line 5 · under “Launch plan”
-   > slow on [phones](https://example.com)
-   Which phones? Add the numbers.
+1. Line 5, col 21–57 · under “Launch plan”
+   Text: “slow on [phones](https://example.com)”
+   Comment: Which phones? Add the numbers.
 
-2. Line 12 · under “Next”
-   > Friday
-   Which Friday? A date.
+2. Line 12, col 13–18 · under “Next”
+   Text: “Friday”
+   Comment (@Mina): Which Friday? A date.
 ```
+
+Each comment says where it is (its line and columns, as an editor counts them, worked out when you copy), the text as the note has it now, and what you said, each with its label, so pasted where Markdown is shown the comment doesn't run into the text.
 
 Resolve the ones it has dealt with: the next copy has only those left.
 
