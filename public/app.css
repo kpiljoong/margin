@@ -508,7 +508,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .recall-ans.quiet { border-color: transparent; color: var(--fg-faint); }
 .recall-ans.on { border-color: var(--r); background: color-mix(in srgb, var(--r) 22%, var(--bg)); }
 .recall-date-in { font: 12px var(--sans); color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0 4px; color-scheme: light dark; }
-.mnote-input { width: 100%; box-sizing: border-box; margin-top: 3px; padding: 4px 6px; border: 1px solid var(--pen-me); border-radius: 5px; background: var(--bg); color: var(--fg); font: 13px var(--sans); outline: none; }
+.mnote-input { display: block; width: 100%; box-sizing: border-box; margin-top: 3px; padding: 5px 8px; border: 1px solid var(--pen-me); border-radius: 5px; background: var(--bg); color: var(--fg); font: 13px/1.45 var(--sans); outline: none; resize: none; overflow: hidden; min-height: 28px; max-height: 40vh; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ed-curline { position: absolute; left: 0; right: 0; z-index: 0; pointer-events: none; background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 4px 0 0 var(--accent); }
 .pen-who { font: 600 11.5px var(--sans); margin-right: 5px; }
 .pen-when { font: 11px var(--sans); color: var(--fg-faint); margin-right: 5px; }

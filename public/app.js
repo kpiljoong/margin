@@ -10636,7 +10636,23 @@ function writeNote(tab, from, to, { placeholder, done }) {
 // either way after() — it is put away.
 function noteBox(tab, { placeholder, done, after }) {
   let timeOn = store.getItem('an.commentTime') !== 'false';
-  const input = h('input', { class: 'mnote-input', placeholder, spellcheck: false });
+  // Lines wrap and the box grows as you write (a single-line input slid
+  // sideways, a letter at a time while Korean is being composed); one
+  // paragraph: Enter keeps it, a line break pasted in is a space.
+  const input = h('textarea', { class: 'mnote-input', placeholder, spellcheck: false, rows: 1 });
+  // (In the margin the cards under it make room: placeNotes.)
+  const fit = () => {
+    const was = input.style.height;
+    input.style.height = 'auto';
+    input.style.height = `${input.scrollHeight + 2}px`;
+    input.style.overflowY = input.scrollHeight > input.clientHeight + 2 ? 'auto' : 'hidden';
+    if (input.style.height !== was) tab.editor?.placeNotes();
+  };
+  input.addEventListener('input', () => {
+    if (input.value.includes('\n')) { const at = input.selectionStart; input.value = input.value.replace(/\r?\n/g, ' '); input.setSelectionRange(at, at); }
+    fit();
+  });
+  requestAnimationFrame(fit);
   const clock = h('button', { class: `mnote-btn clock${timeOn ? ' on' : ''}`, title: 'Add the time (on / off)', onmousedown: (e) => e.preventDefault(),
     onclick: () => { timeOn = !timeOn; store.setItem('an.commentTime', String(timeOn)); clock.classList.toggle('on', timeOn); input.focus(); } }, '🕑');
   const box = h('div', { class: 'mnote draft' }, h('div', { class: 'mnote-head' }, h('span', { class: 'mnote-hint' }, '@name · Enter · Esc'), h('span', { class: 'grow' }), clock), input);
@@ -10661,7 +10677,7 @@ function noteBox(tab, { placeholder, done, after }) {
       const part = /^@(\S*)$/u.exec(input.value.trim())?.[1] ?? null;
       const names = [...new Set((tab.comments || []).flatMap((c) => [c.speaker, ...(c.replies || []).map((r) => r.speaker)]).filter(Boolean))];
       const hit = part != null && names.find((n) => n.toLowerCase().startsWith(part.toLowerCase()) && n !== part);
-      if (hit) input.value = `@${hit} `;
+      if (hit) { input.value = `@${hit} `; fit(); }
     }
   });
   input.addEventListener('blur', () => setTimeout(() => { if (!box.contains(document.activeElement)) finish(true); }, 120));
