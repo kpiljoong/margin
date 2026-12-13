@@ -1926,7 +1926,7 @@ function renderContent(g = S.focus) {
   }
 
   const ed = editorFor(tab);
-  const preview = h('div', { class: 'preview md', onclick: (e) => previewClick(e, tab), onmouseover: (e) => previewLinkHover(e, tab), onkeydown: (e) => previewKeys(e, tab) });
+  const preview = h('div', { class: 'preview md', onclick: (e) => previewClick(e, tab), onmouseover: (e) => previewLinkHover(e, tab), onkeydown: (e) => previewKeys(e, tab), oncontextmenu: (e) => previewMenu(e, tab) });
   let mode = groupMode(tab);
   if (mode === 'canvas' && !isNote(tab.path)) mode = 'split';
   const wrap = h('div', { class: `editor-wrap mode-${hasPreview(tab.path) ? mode : 'edit'}` }, ed.el, preview, mode === 'canvas' ? canvasFor(tab).el : null,
@@ -9293,8 +9293,8 @@ function paintPreviewComments() {
 }
 
 // The comment whose words were clicked in the preview, if any.
-function commentAtPoint(tab, e) {
-  if (!tab.pvRanges?.length || window.getSelection()?.isCollapsed === false) return null;
+function commentAtPoint(tab, e, { picked = false } = {}) {
+  if (!tab.pvRanges?.length || (!picked && window.getSelection()?.isCollapsed === false)) return null;
   const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
   if (!pos) return null;
   const hit = tab.pvRanges.filter(([, r]) => { try { return r.isPointInRange(pos.offsetNode, pos.offset); } catch { return false; } });
@@ -9346,6 +9346,28 @@ function commentsPanel() {
   }
   requestAnimationFrame(() => body.querySelector('.cmt-row.cur')?.scrollIntoView({ block: 'nearest' }));
   return [head, body];
+}
+
+// A right click in the preview: on words picked, a comment on them (and
+// copy); on the words of a comment, that comment. A picture has its own
+// menu (below); elsewhere the system's.
+function previewMenu(e, tab) {
+  if (previewPicture(e.target) || e.target.closest('.pv-note') || !isNote(tab.path)) return;
+  const pick = !tab.editor?.tracking && previewPick(tab);
+  // (On a Mac a right click picks the word under it: the comment there too.)
+  const said = commentAtPoint(tab, e, { picked: true });
+  if (!pick && !said) return;
+  const n = openComments(tab).length;
+  contextMenu(e, [
+    pick ? { label: 'Comment on these words\u2026', key: kbd('comment'), hotkey: 'c', run: () => commentInPreview(tab, pick) } : null,
+    pick ? { label: 'Copy', run: () => navigator.clipboard.writeText(pick.text).then(() => toast('Copied')) } : null,
+    pick && said ? '-' : null,
+    said ? { label: 'Show the comment here', run: () => { tab.noteCur = said.id; paintPreviewComments(); showComments(tab); } } : null,
+    said ? { label: 'Resolve the comment here', run: () => resolveNote(tab, said) } : null,
+    n ? '-' : null,
+    n ? { label: `All comments (${n})`, key: kbd('comments'), run: () => showComments(tab) } : null,
+    n ? { label: 'Copy them for an agent', run: () => copyComments(tab) } : null,
+  ]);
 }
 
 // To a comment: its words in the preview (in view, marked) and the editor's.
