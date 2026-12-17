@@ -5645,6 +5645,46 @@ document.addEventListener('pointerover', (e) => {
   if (dot || li?.calloutFig?.isConnected) hotCallout(dot?.closest('.ink-figure') || li.calloutFig, dot?.dataset.num ?? li.dataset.callout);
   else if (hot) hotCallout(null);
 });
+
+// The name of a file in the tree or a tab, quicker than the system's own tooltip (about a second, and
+// not at all at times): the title moves to data-tip while the pointer is on it, so only this one shows.
+// A click quiets it until the pointer goes to another one (the row or tab drawn again under it is the same).
+const quickTip = { el: null, on: null, timer: 0, warm: 0, hush: null };
+const QUICK_TIP = '.tree-row, .tabs > .tab, .search-file';
+const quickTipKey = (on) => on && (on.dataset.id || on.dataset.path || on.dataset.tip);
+function hideQuickTip() {
+  clearTimeout(quickTip.timer);
+  if (quickTip.el?.isConnected) { quickTip.el.remove(); quickTip.warm = Date.now(); }
+  quickTip.el = quickTip.on = null;
+}
+function showQuickTip(on) {
+  const text = on.dataset.tip;
+  if (!text || !on.isConnected || !on.matches(':hover') || document.body.classList.contains('tab-dragging')) return;
+  const tip = h('div', { class: 'margin-quick-tip', role: 'tooltip' }, text);
+  document.body.append(tip);
+  const r = on.getBoundingClientRect();
+  const w = tip.offsetWidth, ht = tip.offsetHeight;
+  const x = Math.max(6, Math.min(r.left + 12, innerWidth - w - 6));
+  const y = r.bottom + 4 + ht > innerHeight - 6 ? r.top - ht - 4 : r.bottom + 4;
+  tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+  quickTip.el = tip;
+}
+document.addEventListener('pointerover', (e) => {
+  const on = e.target.closest?.(QUICK_TIP);
+  if (on === quickTip.on) return;
+  hideQuickTip();
+  if (!on) { quickTip.hush = null; return; }
+  if (on.title) { on.dataset.tip = on.title; on.removeAttribute('title'); }
+  if (!on.dataset.tip) return;
+  quickTip.on = on;
+  if (quickTip.hush != null && quickTip.hush === quickTipKey(on)) return;
+  quickTip.hush = null;
+  quickTip.timer = setTimeout(() => showQuickTip(on), Date.now() - quickTip.warm < 800 ? 0 : 300);
+});
+document.addEventListener('pointerleave', () => { quickTip.hush = null; hideQuickTip(); });
+document.addEventListener('mousedown', (e) => { quickTip.hush = quickTipKey(e.target.closest?.(QUICK_TIP)) ?? null; hideQuickTip(); quickTip.warm = 0; }, true);
+for (const ev of ['wheel', 'dragstart', 'keydown']) document.addEventListener(ev, hideQuickTip, true);
+window.addEventListener('blur', hideQuickTip);
 document.addEventListener('click', (e) => {
   const dot = e.target.closest?.('.md .ink-mark[data-num]');
   const li = dot && !dot.closest('.canvas-stage, .pen-doc') && dot.closest('.ink-figure')?.callouts?.get(dot.dataset.num);
