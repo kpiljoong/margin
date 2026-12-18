@@ -999,6 +999,8 @@ async function reloadTab(tab) {
     tab.editor.loadText(tab.content);
     tab.editor.setSelection(Math.min(selectionStart, tab.content.length));
     tab.editor.scrollTop = scrollTop;
+    // The margin's comments on the new text (else they stay where their words were).
+    drawNotes(tab);
   }
   if (isAttached(tab)) { renderPreview(tab); renderBanner(tab); renderStatus(); }
   renderTabs();
@@ -4791,7 +4793,7 @@ async function noteDoc(p) {
     if (t.conflict) throw new Error('The note has a conflict to settle first (its banner).');
     return { text: t.content, save: async (text) => {
       t.content = text;
-      if (t.editor) { const at = t.editor.selectionStart; t.editor.loadText(text); t.editor.setSelection(Math.min(at, text.length)); }
+      if (t.editor) { const at = t.editor.selectionStart; t.editor.loadText(text); t.editor.setSelection(Math.min(at, text.length)); drawNotes(t); }
       onEdit(t);
       if (isAttached(t)) renderPreview(t);
     } };
@@ -5204,7 +5206,7 @@ function deskView(tab, c) {
             if (t.conflict) throw new Error('The note has a conflict to settle first (its banner).');
             return { text: t.content, save: async (text) => {
               t.content = text;
-              if (t.editor) { const at = t.editor.selectionStart; t.editor.loadText(text); t.editor.setSelection(Math.min(at, text.length)); }
+              if (t.editor) { const at = t.editor.selectionStart; t.editor.loadText(text); t.editor.setSelection(Math.min(at, text.length)); drawNotes(t); }
               onEdit(t);
               if (isAttached(t)) renderPreview(t);
             } };
