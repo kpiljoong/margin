@@ -128,3 +128,15 @@ test('since sent: same, changed around the words, words written over, taken out'
   assert.deepEqual(wordDiff('The list is short.', 'The list has 18.'), [['The list ', 0], ['is short.', -1], ['has 18.', 1]]);
   assert.deepEqual(wordDiff('a b', 'a b'), [['a b', 0]]);
 });
+
+test('for an agent: the comments of a folder, note by note', async () => {
+  const { forAgentAll } = await import('../public/comment-list.js');
+  const a = { path: '/v/a.md', src: '# A\n\nOne two.\n', comments: [{ quote: 'two', line: 2, comment: 'Why?' }] };
+  const b = { path: '/v/b.md', src: '# B\n\nThree.\n', comments: [{ quote: 'Three', line: 2, comment: 'Done', resolved: 'x' }] };
+  const c = { path: '/v/c.md', src: '# C\n\nFour five.\n', comments: [{ quote: 'Four', line: 2, comment: 'More' }, { quote: 'five', line: 2, comment: 'Less' }] };
+  const out = forAgentAll('/v', [a, b, c]);
+  assert.match(out, /^Comments on 2 notes in \/v \(3 in all\), note by note\.\n\nComments on \/v\/a\.md \(1\)\./);
+  assert.match(out, /Comment: Why\?\n\nComments on \/v\/c\.md \(2\)/);
+  assert.doesNotMatch(out, /b\.md/);
+  assert.equal(forAgentAll('/v', [b]), '');
+});

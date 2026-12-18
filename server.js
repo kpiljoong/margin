@@ -1930,6 +1930,25 @@ function getComments(relPath) {
   const rel = relOf(workspacePath(relPath));
   return { path: rel, comments: noteComments(rel) };
 }
+// The notes in a folder (and its folders; '' the whole workspace) that have
+// open comments: each with its text and its comments, in path order.
+function folderComments(dirPath) {
+  const dir = dirPath ? relOf(workspacePath(dirPath)) : '';
+  const base = dir ? resolveInside(COMMENTS_DIR, dir) : COMMENTS_DIR;
+  let names = [];
+  try { names = fs.readdirSync(base, { recursive: true }).map((n) => String(n).split(path.sep).join('/')); } catch { /* none */ }
+  const notes = [];
+  for (const n of names.filter((x) => /\.md\.json$/i.test(x)).sort()) {
+    const rel = (dir ? `${dir}/` : '') + n.slice(0, -5);
+    const comments = noteComments(rel);
+    if (!comments.some((c) => !c.resolved && !c.pin)) continue;
+    let text;
+    try { text = fs.readFileSync(workspacePath(rel), 'utf8'); } catch { continue; }
+    notes.push({ path: rel, text, comments });
+    if (notes.length >= 200) break;
+  }
+  return { dir, notes };
+}
 // A comment on a drawing is pinned there: on a box of a flow, or at a point
 // (in the picture's own pixels) of a picture or a sketch.
 const PIN_ON = new Set(['flow', 'picture', 'sketch']);
@@ -3613,6 +3632,7 @@ async function routeApi(method, url, body) {
   if (method === 'POST' && p === '/api/desk/trail') return deskTrail(body || {});
   if (method === 'GET' && p === '/api/origin') return originOf(q('path'));
   if (method === 'GET' && p === '/api/comments') return getComments(q('path'));
+  if (method === 'GET' && p === '/api/comments-in') return folderComments(q('dir'));
   if (method === 'PUT' && p === '/api/comments') return saveComments(body || {});
   if (method === 'POST' && p === '/api/proofs') return openProof(body || {});
   if (method === 'POST' && p === '/api/desk/propose') return deskPropose(body || {});

@@ -94,6 +94,14 @@ test('suggesting: the note untouched until applied; comments beside it, read by 
   await assert.rejects(api('PUT', `/api/proofs/${p.id}`, { text: 'x' }), { status: 409 });
   assert.notEqual((await api('POST', '/api/proofs', { path: 'm.md' })).id, p.id);
 
+  // A folder's notes with open comments, with their text.
+  fs.mkdirSync(path.join(ws, 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(ws, 'sub', 'n.md'), 'Hi there\n');
+  await api('PUT', '/api/comments', { path: 'sub/n.md', comments: [{ id: 'b1', quote: 'there', line: 0, comment: 'Where?' }] });
+  assert.deepEqual((await api('GET', '/api/comments-in?dir=sub')).notes.map((n) => [n.path, n.text, n.comments.length]), [['sub/n.md', 'Hi there\n', 1]]);
+  assert.deepEqual((await api('GET', '/api/comments-in')).notes.map((n) => n.path), ['m.md', 'sub/n.md']);
+  await assert.rejects(api('GET', '/api/comments-in?dir=../x'), { status: 400 });
+
   // Comments go with a renamed note.
   await api('POST', '/api/rename', { from: 'm.md', to: 'minutes.md' });
   assert.equal((await api('GET', '/api/comments?path=minutes.md')).comments.length, 6);

@@ -286,6 +286,8 @@ Each comment says where it is (its line and columns, as an editor counts them, w
 
 When the agent has changed the note, Margin shows it where each comment you copied is: a note at the bottom says how many changed, and each such comment shows what was there and what is there now (the words taken out struck through, the new ones marked). **Resolve** closes it; **Keep open** leaves it open and stops showing the change. **Resolve all** closes every one whose place changed (Undo in the message after). Resolve the ones it has dealt with: the next copy has only those left.
 
+When an agent wrote several notes, right-click their folder in the files view › **Copy its comments for an agent** (⌥X p Y: the open note's folder; on the workspace at the top, all of them): every note in it with open comments, note by note, each as above. Each note then shows what the agent changed where its comments are, when you open it.
+
 **Meeting mode** is for sharing the screen: large text, the line you're on highlighted, the marks heavier, and nothing else — no file tree, tabs, toolbar or path; the title says only "Margin", and the status bar shows only the pen and the keys. The same key leaves it, as it was.
 
 **After the meeting**, ⌥X p v opens your suggestions in the red pen review (in blue, with your comments in the margin): `y` / `n` / `A` and `a` apply, as for an agent's — the same apply and merge, no other way of writing. Then two recipes:

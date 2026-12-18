@@ -285,3 +285,12 @@ export function wordDiff(a, b) {
   while (j < B.length) put(B[j++], 1);
   return out;
 }
+
+// For an agent, the comments of many notes (a folder's): a line on what it
+// is, then each note's as forAgent gives them. notes: [{ path, src, comments }].
+export function forAgentAll(where, notes) {
+  const parts = notes.map((n) => forAgent(n.path, n.src, n.comments)).filter(Boolean);
+  if (!parts.length) return '';
+  const count = notes.reduce((k, n) => k + inOrder(n.src, n.comments).length, 0);
+  return [`Comments on ${parts.length} note${parts.length === 1 ? '' : 's'} in ${where} (${count} in all), note by note.`, '', ...parts].join('\n').trimEnd() + '\n';
+}

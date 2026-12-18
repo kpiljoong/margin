@@ -4,7 +4,7 @@ import { parseXywh, cropParts } from './regions.js';
 import { store } from './store.js';
 import { linkAt } from './links.js';
 import { PreviewFind, findRanges } from './previewfind.js';
-import { anchorOf, sourceRange, previewPieces, inOrder, forAgent, sentOf, sinceSent, wordDiff as sinceDiff } from './comment-list.js';
+import { anchorOf, sourceRange, previewPieces, inOrder, forAgent, forAgentAll, sentOf, sinceSent, wordDiff as sinceDiff } from './comment-list.js';
 import { openLeader, linkHints, pickHint } from './leader.js';
 import { Macros, Stop as MacroStop, describe as describeMacro } from './macro.js';
 import { parseMacros, withMacro, MACROS_FILE, MACROS_STARTER } from './macrotext.js';
@@ -4366,6 +4366,7 @@ function folderMenu(e, dir) {
     { label: 'Start a lecture here…', run: () => startRoom('lecture', dir) },
     { label: 'Take notes here (meeting room)…', run: () => startRoom('note-taking', dir) },
     { label: 'New Mermaid diagram here…', run: () => newMermaidFile(dir) },
+    { label: dir ? 'Copy its comments for an agent' : 'Copy all comments for an agent', run: () => copyFolderComments(dir) },
     dir ? { label: 'Copy path (in the workspace)', run: () => navigator.clipboard.writeText(dir).then(() => toast(`Copied: ${dir}`)) } : null,
     S.info?.root ? { label: 'Copy full path', run: () => { const p = dir ? fullPath(dir) : String(S.info.root); navigator.clipboard.writeText(p).then(() => toast(`Copied: ${p}`)); } } : null,
     revealItem(dir),
@@ -9457,6 +9458,36 @@ function copyComments(tab = fileTab()) {
   }, (e) => toast(e.message, 'error'));
 }
 
+// The open comments of every note in a folder ('' the workspace), for an
+// agent: note by note, each as Copy for an agent gives a note's. An open
+// note's as the app has them. Each remembers what it is on, as for a note.
+async function copyFolderComments(dir) {
+  let got;
+  try { got = await api('GET', `/api/comments-in?dir=${encodeURIComponent(dir)}`); } catch (e) { toast(e.message, 'error'); return; }
+  const root = S.info?.root;
+  const notes = got.notes.map((n) => {
+    const tab = S.tabs.find((t) => t.kind === 'file' && t.path === n.path && t.comments);
+    return tab ? { rel: n.path, tab, src: tab.editor?.value ?? tab.content ?? '', comments: tab.comments } : { rel: n.path, src: n.text, comments: n.comments };
+  }).filter((n) => n.comments.some((c) => !c.resolved));
+  const where = dir ? (root ? fullPath(dir) : dir) : (root ? String(root) : 'the workspace');
+  const text = forAgentAll(where, notes.map((n) => ({ path: root ? fullPath(n.rel) : n.rel, src: n.src, comments: n.comments })));
+  if (!text) { toast(`No open comments in ${dir || 'the workspace'}.`); return; }
+  try { await navigator.clipboard.writeText(text); } catch (e) { toast(e.message, 'error'); return; }
+  const time = localStamp();
+  let count = 0;
+  for (const n of notes) {
+    for (const c of n.comments) {
+      if (c.resolved) continue;
+      count++;
+      const at = sentOf(n.src, c);
+      if (at) c.sent = { ...at, time }; else delete c.sent;
+    }
+    if (n.tab) keepComments(n.tab);
+    else api('PUT', '/api/comments', { path: n.rel, comments: n.comments }).catch((e) => toast(`Comment not kept: ${e.message}`, 'error'));
+  }
+  toast(`Copied ${count} comment${count === 1 ? '' : 's'} from ${notes.length} note${notes.length === 1 ? '' : 's'}: paste them to your agent. Each note shows what it changes where they are.`);
+}
+
 // Open comments whose lines changed since they were copied for an agent.
 function sentNews(tab) {
   const v = tab?.editor?.value ?? tab?.content ?? '';
@@ -11223,6 +11254,7 @@ function defaultLeaderTree() {
       { key: 'N', label: 'Previous comment', cmd: 'Pen: previous comment', when: () => note && openComments(tab).length > 0, run: () => stepNote(tab, -1) },
       { key: 'l', label: 'All comments (list)', cmd: 'Comments: show the comments of this note', when: () => note, run: () => showComments(tab) },
       { key: 'y', label: 'Copy the comments for an agent', cmd: 'Comments: copy them for an agent (path, line, words)', when: () => note && openComments(tab).length > 0, run: () => copyComments(tab) },
+      { key: 'Y', label: 'Copy the folder\u2019s comments for an agent', cmd: 'Comments: copy those of every note in this note\u2019s folder for an agent', when: () => note, run: () => copyFolderComments(dirname(tab.path)) },
       { key: 'x', label: 'Resolve the comment here', cmd: 'Pen: resolve the comment here', when: () => note && openComments(tab).length > 0, run: () => { const c = commentAt(tab); if (c) resolveNote(tab, c); else toast('No comment here'); } },
       { key: 'h', label: tab?.showResolved ? 'Hide resolved comments' : 'Show resolved comments', cmd: 'Pen: show / hide resolved comments', when: () => note && !!tab.comments?.some((c) => c.resolved), run: () => { tab.showResolved = !tab.showResolved; drawNotes(tab); } },
       { key: 'v', label: 'Review my suggestions (y n A a)', cmd: 'Review your suggestions on this note', when: () => note && !!(tab.proof || proofRun(tab)), run: () => reviewSuggestions(tab) },
