@@ -2590,6 +2590,16 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 .cmt-quote { margin: 2px 0 4px; padding-left: 7px; border-left: 2px solid var(--border); color: var(--fg-dim); font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .cmt-text { color: var(--pen-me); font: 14.5px/1.35 var(--hand-me); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cmt-reply { margin-top: 3px; padding-left: 10px; color: var(--fg-dim); font-size: 12px; overflow-wrap: anywhere; }
+.cmt-news { display: flex; align-items: center; gap: 8px; margin: 0 8px 4px; padding: 5px 8px; border-radius: 6px; font-size: 12px; color: var(--fg); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.cmt-news .grow { flex: 1; }
+.cmt-row.since { border-left-color: var(--warn); }
+.cmt-since { margin-top: 6px; padding-top: 5px; border-top: 1px dashed var(--border); cursor: default; }
+.cmt-since-head { font-size: 11px; color: var(--warn); }
+.cmt-diff { margin: 3px 0 5px; font-size: 12px; line-height: 1.45; color: var(--fg-dim); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; }
+.cmt-diff del { color: var(--bad); background: var(--del-bg); text-decoration: line-through; }
+.cmt-diff ins { color: var(--fg); background: var(--add-bg); text-decoration: none; }
+.cmt-diff del + ins { margin-left: 4px; }
+.cmt-since-act { display: flex; gap: 6px; }
 
 /* Quick name tip on tree rows and tabs (app.js quickTip) */
 .margin-quick-tip { position: fixed; z-index: 60; max-width: min(520px, 80vw); padding: 4px 8px; background: var(--bg-2); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 18px var(--shadow); font-size: 12px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }

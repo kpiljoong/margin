@@ -61,9 +61,12 @@ test('suggesting: the note untouched until applied; comments beside it, read by 
     { id: 'a3', quote: 'Meeting', comment: 'Split it', pin: { on: 'flow', box: 'Pay', x: 3 } },
     { id: 'a4', quote: 'Meeting', comment: 'Here', pin: { on: 'sketch', x: 120.6, y: '80' } },
     { id: 'a5', quote: 'Meeting', comment: 'Odd', pin: { on: 'wall', x: 1, y: 2 } },
+    // What it was on when copied for an agent: kept, cleaned.
+    { id: 'a6', quote: 'Meeting', comment: 'Sent', sent: { text: '# Meeting', before: null, after: '- ship on Tuesday', line: -2, time: '2026-10-03 14:20', extra: 1 } },
   ] });
-  assert.deepEqual(saved.comments.map((c) => c.id), ['a1', 'a2', 'a3', 'a4', 'a5']);
-  assert.deepEqual(saved.comments.map((c) => c.pin), [undefined, undefined, { on: 'flow', box: 'Pay' }, { on: 'sketch', x: 121, y: 80 }, undefined]);
+  assert.deepEqual(saved.comments.find((c) => c.id === 'a6').sent, { text: '# Meeting', after: '- ship on Tuesday', line: 0, time: '2026-10-03 14:20' });
+  assert.deepEqual(saved.comments.map((c) => c.id), ['a1', 'a2', 'a3', 'a4', 'a5', 'a6']);
+  assert.deepEqual(saved.comments.map((c) => c.pin), [undefined, undefined, { on: 'flow', box: 'Pay' }, { on: 'sketch', x: 121, y: 80 }, undefined, undefined]);
   assert.equal(fs.readFileSync(path.join(ws, 'm.md'), 'utf8'), note);
   assert.equal((await api('GET', '/api/comments?path=m.md')).comments[0].speaker, '민수');
   let run = await api('GET', `/api/runs/${p.id}`);
@@ -93,6 +96,6 @@ test('suggesting: the note untouched until applied; comments beside it, read by 
 
   // Comments go with a renamed note.
   await api('POST', '/api/rename', { from: 'm.md', to: 'minutes.md' });
-  assert.equal((await api('GET', '/api/comments?path=minutes.md')).comments.length, 5);
+  assert.equal((await api('GET', '/api/comments?path=minutes.md')).comments.length, 6);
   await assert.rejects(api('GET', '/api/comments?path=../x.md'), { status: 400 });
 });

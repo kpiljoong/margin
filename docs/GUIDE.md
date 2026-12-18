@@ -284,7 +284,7 @@ Comments on /Users/you/notes/Launch plan.md (2). Each gives where it is in the n
 
 Each comment says where it is (its line and columns, as an editor counts them, worked out when you copy), the text as the note has it now, and what you said, each with its label, so pasted where Markdown is shown the comment doesn't run into the text.
 
-Resolve the ones it has dealt with: the next copy has only those left.
+When the agent has changed the note, Margin shows it where each comment you copied is: a note at the bottom says how many changed, and each such comment shows what was there and what is there now (the words taken out struck through, the new ones marked). **Resolve** closes it; **Keep open** leaves it open and stops showing the change. **Resolve all** closes every one whose place changed (Undo in the message after). Resolve the ones it has dealt with: the next copy has only those left.
 
 **Meeting mode** is for sharing the screen: large text, the line you're on highlighted, the marks heavier, and nothing else — no file tree, tabs, toolbar or path; the title says only "Margin", and the status bar shows only the pen and the keys. The same key leaves it, as it was.
 

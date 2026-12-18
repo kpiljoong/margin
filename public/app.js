@@ -4,7 +4,7 @@ import { parseXywh, cropParts } from './regions.js';
 import { store } from './store.js';
 import { linkAt } from './links.js';
 import { PreviewFind, findRanges } from './previewfind.js';
-import { anchorOf, sourceRange, previewPieces, inOrder, forAgent } from './comment-list.js';
+import { anchorOf, sourceRange, previewPieces, inOrder, forAgent, sentOf, sinceSent, wordDiff as sinceDiff } from './comment-list.js';
 import { openLeader, linkHints, pickHint } from './leader.js';
 import { Macros, Stop as MacroStop, describe as describeMacro } from './macro.js';
 import { parseMacros, withMacro, MACROS_FILE, MACROS_STARTER } from './macrotext.js';
@@ -1002,6 +1002,12 @@ async function reloadTab(tab) {
   }
   if (isAttached(tab)) { renderPreview(tab); renderBanner(tab); renderStatus(); }
   renderTabs();
+  if (tab.comments) {
+    const n = sentNews(tab).length;
+    if (n > (tab.sentSeen || 0)) toast(`${n} comment${n === 1 ? '' : 's'} you copied for an agent: the note changed there`, '', { label: 'See them', run: () => showComments(tab) });
+    tab.sentSeen = n;
+    commentsChanged();
+  }
 }
 
 // Pick up edits made outside the app (another editor, git, an applied run).
@@ -5646,11 +5652,11 @@ document.addEventListener('pointerover', (e) => {
   else if (hot) hotCallout(null);
 });
 
-// The name of a file in the tree or a tab, quicker than the system's own tooltip (about a second, and
+// The name of a file in the tree, a tab or a list in the sidebar, quicker than the system's own tooltip (about a second, and
 // not at all at times): the title moves to data-tip while the pointer is on it, so only this one shows.
 // A click quiets it until the pointer goes to another one (the row or tab drawn again under it is the same).
 const quickTip = { el: null, on: null, timer: 0, warm: 0, hush: null };
-const QUICK_TIP = '.tree-row, .tabs > .tab, .search-file';
+const QUICK_TIP = '.tree-row, .tabs > .tab, .search-file, .outline-row, .mention-row';
 const quickTipKey = (on) => on && (on.dataset.id || on.dataset.path || on.dataset.tip);
 function hideQuickTip() {
   clearTimeout(quickTip.timer);
@@ -9279,6 +9285,7 @@ async function loadComments(tab) {
 }
 
 function keepComments(tab) {
+  tab.sentSeen = sentNews(tab).length;
   drawNotes(tab);
   renderStatus();
   commentsChanged();
@@ -9359,6 +9366,8 @@ function commentsPanel() {
   const list = note && tab.comments ? inOrder(v, tab.comments, { resolved: !!tab.showResolved }) : [];
   const closed = note ? (tab.comments || []).filter((c) => c.resolved).length : 0;
   const open = list.filter((x) => !x.c.resolved).length;
+  const news = note && tab.comments ? sentNews(tab) : [];
+  const since = new Map(news);
   const head = h('div', { class: 'panel-head' },
     h('span', { class: 'title' }, 'Comments'),
     closed ? h('button', { class: `icon-btn${tab.showResolved ? ' on' : ''}`, title: `${tab.showResolved ? 'Hide' : 'Show'} the resolved ones (${closed})`, 'aria-pressed': String(!!tab.showResolved), onclick: () => { tab.showResolved = !tab.showResolved; drawNotes(tab); renderSidebar(); } }, '✓') : null,
@@ -9371,6 +9380,9 @@ function commentsPanel() {
     body.append(h('div', { class: 'cmt-sum' },
       h('span', { class: 'grow', title: tab.path }, `${open} open${list.length > open ? `, ${list.length - open} resolved` : ''}`),
       h('button', { class: 'btn small', disabled: !open, onclick: () => copyComments(tab) }, 'Copy for an agent')));
+    if (news.length) body.append(h('div', { class: 'cmt-news' },
+      h('span', { class: 'grow' }, `${news.length} changed since you copied ${news.length === 1 ? 'it' : 'them'}`),
+      news.length > 1 ? h('button', { class: 'btn small', title: 'Resolve every comment whose place changed (Undo after)', onclick: () => resolveSent(tab, news) }, `Resolve all ${news.length}`) : null));
     for (const { c, line, at, end, section } of list) {
       const row = h('div', { class: `cmt-row${c.id === tab.noteCur ? ' cur' : ''}${c.resolved ? ' resolved' : ''}${line == null ? ' lost' : ''}`, 'data-id': c.id, tabindex: '0',
         onclick: (e) => { if (!e.target.closest('button')) gotoComment(tab, c); },
@@ -9380,7 +9392,9 @@ function commentsPanel() {
         h('button', { class: 'mnote-btn', title: c.resolved ? 'Open again' : 'Resolve (close)', onclick: () => resolveNote(tab, c) }, c.resolved ? '↺' : '✓')),
       h('div', { class: 'cmt-quote', title: c.quote || '' }, line == null ? (c.quote || '').replace(/\s+/g, ' ').trim() : previewPieces(v, at, end).join(' \u2026 ')),
       h('div', { class: 'cmt-text' }, c.speaker ? h('span', { class: 'mnote-who' }, `@${c.speaker} `) : null, c.comment),
-      (c.replies || []).map((r) => h('div', { class: 'cmt-reply' }, r.speaker ? h('span', { class: 'mnote-who' }, `@${r.speaker} `) : null, r.text)));
+      (c.replies || []).map((r) => h('div', { class: 'cmt-reply' }, r.speaker ? h('span', { class: 'mnote-who' }, `@${r.speaker} `) : null, r.text)),
+      since.has(c) ? sinceBox(tab, c, since.get(c)) : null);
+      if (since.has(c)) row.classList.add('since');
       body.append(row);
     }
   }
@@ -9432,7 +9446,43 @@ function copyComments(tab = fileTab()) {
   const text = forAgent(where, v, tab.comments);
   if (!text) { toast('No open comments on this note to copy.'); return; }
   const n = openComments(tab).length;
-  navigator.clipboard.writeText(text).then(() => toast(`Copied ${n} comment${n === 1 ? '' : 's'} — paste them to your agent`), (e) => toast(e.message, 'error'));
+  navigator.clipboard.writeText(text).then(() => {
+    // What each is on now: what the agent changes there shows beside it.
+    const time = localStamp();
+    for (const c of openComments(tab)) { const at = sentOf(v, c); if (at) c.sent = { ...at, time }; else delete c.sent; }
+    keepComments(tab);
+    toast(`Copied ${n} comment${n === 1 ? '' : 's'}: paste them to your agent. What it changes where they are shows here.`);
+  }, (e) => toast(e.message, 'error'));
+}
+
+// Open comments whose lines changed since they were copied for an agent.
+function sentNews(tab) {
+  const v = tab?.editor?.value ?? tab?.content ?? '';
+  return openComments(tab).flatMap((c) => { const s = sinceSent(v, c); return s && s.state !== 'same' ? [[c, s]] : []; });
+}
+
+function resolveSent(tab, list) {
+  const time = localStamp();
+  for (const [c] of list) c.resolved = time;
+  keepComments(tab);
+  toast(`${list.length} comment${list.length === 1 ? '' : 's'} resolved`, '', { label: 'Undo', run: () => { for (const [c] of list) c.resolved = undefined; keepComments(tab); } });
+}
+
+// What changed where a comment is, since it was copied: the words taken
+// out and put in, then resolve it or keep it open (it stops showing).
+function sinceBox(tab, c, s) {
+  const was = (c.sent.text || '').slice(0, 2000);
+  const now = s.now == null ? null : s.now.slice(0, 2000);
+  const said = s.state === 'changed' ? 'Changed since you copied it'
+    : now == null ? 'Its place is gone since you copied it' : now === '' ? 'Taken out since you copied it' : 'Written over since you copied it';
+  const diff = now == null ? null : sinceDiff(was, now);
+  return h('div', { class: 'cmt-since' },
+    h('div', { class: 'cmt-since-head' }, said),
+    h('div', { class: 'cmt-diff' }, diff ? diff.map(([t, k]) => (k ? h(k < 0 ? 'del' : 'ins', {}, t) : t))
+      : [h('del', {}, was), now ? ['\n', h('ins', {}, now)] : null]),
+    h('div', { class: 'cmt-since-act' },
+      h('button', { class: 'btn small primary', onclick: () => resolveSent(tab, [[c, s]]) }, 'Resolve'),
+      h('button', { class: 'btn small', title: 'It stays open and this goes away', onclick: () => { delete c.sent; keepComments(tab); } }, 'Keep open')));
 }
 
 const drawNotesSoon = debounce((tab) => drawNotes(tab), 120);

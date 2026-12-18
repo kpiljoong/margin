@@ -1945,6 +1945,13 @@ function pinText(p) {
   if (p.on === 'flow') return ` (on the box "${p.box.replace(/\s+/g, ' ')}" of the flow chart)`;
   return ` (on the ${p.on} at x ${p.x}, y ${p.y} of its pixels)`;
 }
+// What a comment was on when it was copied for an agent (its lines, the
+// lines around them), to show what changed there since.
+function sentOf(v) {
+  if (!v || typeof v !== 'object' || typeof v.text !== 'string') return undefined;
+  const str = (x, max) => (typeof x === 'string' ? x.slice(0, max) : undefined);
+  return { text: v.text.slice(0, 8000), before: str(v.before, 2000), after: str(v.after, 2000), line: Number.isInteger(v.line) && v.line >= 0 ? v.line : 0, time: str(v.time, 40) };
+}
 function saveComments({ path: relPath, comments }) {
   const rel = relOf(workspacePath(relPath));
   if (!Array.isArray(comments) || comments.length > 1000) throw httpError(400, 'comments should be a list');
@@ -1961,6 +1968,7 @@ function saveComments({ path: relPath, comments }) {
     replies: Array.isArray(c?.replies) ? c.replies.slice(0, 100).map(said).filter((r) => r.text.trim()) : [],
     resolved: str(c?.resolved, 40),
     pin: pinOf(c?.pin),
+    sent: sentOf(c?.sent),
   })).filter((c) => c.comment.trim() || c.replies.length);
   const file = commentsOf(rel);
   if (!clean.length) fs.rmSync(file, { force: true });

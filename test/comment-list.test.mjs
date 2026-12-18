@@ -102,3 +102,29 @@ test('where words are, as an editor counts: a column, a span of columns, lines',
   assert.equal(placeOf(src, 1, 5), 'Lines 1–2');
   assert.equal(placeOf(src, 0, 2), 'Line 1, col 1–2');
 });
+
+test('since sent: same, changed around the words, words written over, taken out', async () => {
+  const { sentOf, sinceSent, wordDiff } = await import('../public/comment-list.js');
+  const src = '# Plan\n\nWe launch in May.\nThe beta list is short.\n\n## Costs\n\nAbout $3k.\n';
+  const c = { quote: 'beta list', line: 3, comment: 'How many?' };
+  const sent = sentOf(src, c);
+  assert.deepEqual(sent, { text: 'The beta list is short.', before: 'We launch in May.', after: '## Costs', line: 3 });
+  c.sent = sent;
+  assert.equal(sinceSent(src, c).state, 'same');
+  assert.equal(sinceSent(src, { ...c, sent: undefined }), null);
+  // More lines above: still found.
+  assert.equal(sinceSent(`Intro\n\n${src}`, c).state, 'same');
+  // The words stay, the line around them changes.
+  assert.deepEqual(sinceSent(src.replace('is short.', 'has 18 people.'), c), { state: 'changed', now: 'The beta list has 18 people.' });
+  // The words written over: what is between the lines around them now.
+  assert.deepEqual(sinceSent(src.replace('The beta list is short.', 'We invite 18 people first.\nThen the rest.'), c), { state: 'gone', now: 'We invite 18 people first.\nThen the rest.' });
+  // Taken out.
+  assert.deepEqual(sinceSent(src.replace('The beta list is short.\n', ''), c), { state: 'gone', now: '' });
+  // Only the line after is still there: the block over it.
+  assert.deepEqual(sinceSent('# Plan\n\nAll new.\nNew too.\n\n## Costs\n', c), { state: 'gone', now: 'All new.\nNew too.' });
+  // Nothing around it left.
+  assert.deepEqual(sinceSent('Something else.\n', c), { state: 'gone', now: null });
+
+  assert.deepEqual(wordDiff('The list is short.', 'The list has 18.'), [['The list ', 0], ['is short.', -1], ['has 18.', 1]]);
+  assert.deepEqual(wordDiff('a b', 'a b'), [['a b', 0]]);
+});

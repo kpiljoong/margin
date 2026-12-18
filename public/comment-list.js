@@ -202,3 +202,86 @@ export function forAgent(path, src, comments, opts = {}) {
   });
   return out.join('\n').trimEnd() + '\n';
 }
+
+// ---- since a comment was sent: what the agent changed where it is.
+
+// The whole lines a comment is on, and the lines around them (the nearest
+// that aren't blank, null at the start or end): to find the place again
+// once its words are written over. Null when its words aren't in src.
+export function sentOf(src, c) {
+  const at = anchorOf(src, c);
+  if (!at) return null;
+  const lines = src.split('\n');
+  const first = src.slice(0, at[0]).split('\n').length - 1;
+  const last = src.slice(0, Math.max(at[0], at[1] - 1)).split('\n').length - 1;
+  let b = first - 1;
+  while (b >= 0 && !lines[b].trim()) b--;
+  let a = last + 1;
+  while (a < lines.length && !lines[a].trim()) a++;
+  return { text: lines.slice(first, last + 1).join('\n'), before: b >= 0 ? lines[b] : null, after: a < lines.length ? lines[a] : null, line: first };
+}
+
+// The lines where a sent comment's lines were: between the lines around
+// them (the ones nearest where they were), or the block next to the one
+// still there. Null when neither is.
+function placeAgain(src, sent) {
+  const lines = src.split('\n');
+  const near = (want, from) => {
+    let best = -1;
+    for (let i = from; i < lines.length; i++) if (lines[i] === want && (best < 0 || Math.abs(i - sent.line) < Math.abs(best - sent.line))) best = i;
+    return best;
+  };
+  const b = sent.before == null ? -1 : near(sent.before, 0);
+  const hasB = sent.before == null || b >= 0;
+  const a = sent.after == null ? lines.length : near(sent.after, b + 1);
+  const hasA = sent.after == null || a >= 0;
+  let from, to;
+  if (hasB && hasA) { from = b + 1; to = a; }
+  else if (hasB) { // the block under the line before
+    from = b + 1;
+    while (from < lines.length && !lines[from].trim()) from++;
+    to = from;
+    while (to < lines.length && lines[to].trim()) to++;
+  } else if (hasA) { // the block over the line after
+    to = a;
+    while (to > 0 && !lines[to - 1].trim()) to--;
+    from = to;
+    while (from > 0 && lines[from - 1].trim()) from--;
+  } else return null;
+  while (from < to && !lines[from].trim()) from++;
+  while (to > from && !lines[to - 1].trim()) to--;
+  return lines.slice(from, to).join('\n');
+}
+
+// What became of a sent comment's lines: same, changed (its words still
+// there), or gone (written over; now what is in their place, '' when
+// taken out, null when the place can't be found). Null when not sent.
+export function sinceSent(src, c) {
+  const sent = c.sent;
+  if (!sent || typeof sent.text !== 'string') return null;
+  const here = sentOf(src, c);
+  if (here) return here.text === sent.text ? { state: 'same', now: here.text } : { state: 'changed', now: here.text };
+  return { state: 'gone', now: placeAgain(src, sent) };
+}
+
+// Words of a and b, each kept, taken out or put in ([text, 0 | -1 | 1]),
+// the spaces with the word before them; null when too long to compare.
+export function wordDiff(a, b) {
+  const A = a.match(/\S+\s*|\s+/g) || [];
+  const B = b.match(/\S+\s*|\s+/g) || [];
+  if (A.length * B.length > 250000) return null;
+  const key = (w) => w.trim();
+  const L = Array.from({ length: A.length + 1 }, () => new Uint16Array(B.length + 1));
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) L[i][j] = key(A[i]) === key(B[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  const put = (t, k) => { const last = out[out.length - 1]; if (last && last[1] === k) last[0] += t; else out.push([t, k]); };
+  let i = 0, j = 0;
+  while (i < A.length && j < B.length) {
+    if (key(A[i]) === key(B[j])) { put(B[j], 0); i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) put(A[i++], -1);
+    else put(B[j++], 1);
+  }
+  while (i < A.length) put(A[i++], -1);
+  while (j < B.length) put(B[j++], 1);
+  return out;
+}
