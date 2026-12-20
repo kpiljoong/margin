@@ -1454,7 +1454,7 @@ function filesPanel() {
       }
     }
     body.append(h('div', { class: 'section-label margin-graph-label' }, h('span', {}, `Linked from (${S.backlinks.length})`),
-      h('button', { class: 'margin-graph-open', title: 'Graph: the notes around this one by their links', onclick: () => openGraph(tab.path) }, '\u25ce Graph')));
+      h('button', { class: 'margin-graph-open', title: 'Graph: the notes around this one by their links', onclick: () => openGraph(tab.path) }, '\u2042 Graph')));
     if (!S.backlinks.length) body.append(h('div', { class: 'empty' }, `No notes link to [[${stem(tab.path)}]] yet.`));
     for (const b of S.backlinks) body.append(h('div', { class: 'outline-row', title: b.path, onclick: () => openFile(b.path, { line: b.matches[0]?.line }) }, `↩ ${stem(b.path)}`));
     if (S.mentions?.length) {
@@ -1952,6 +1952,7 @@ function renderContent(g = S.focus) {
     isMermaidFile(tab.path) ? h('button', { class: 'icon-btn', title: 'Copy diagram as image (PNG)', onclick: () => copyPicture(mermaidFilePicture(tab)) }, '⧉') : null,
     isHtmlFile(tab.path) ? h('button', { class: 'icon-btn', title: 'Open the page in your browser (as saved)', onclick: () => openPage(tab.path) }, '↗') : null,
     h('button', { class: 'icon-btn', title: withKey('Find in note', 'find'), onclick: () => findInNote(tab) }, '⌕'),
+    isNote(tab.path) ? h('button', { class: 'icon-btn', title: 'Graph: the notes around this one by their links', onclick: () => openGraph(tab.path) }, '\u2042') : null,
     h('button', { class: 'icon-btn', title: S.groups.length > 1 ? 'Move to the other pane' : withKey('Open to the side', 'split'), onclick: () => (S.groups.length > 1 ? moveTab(tab, tab.group === 0 ? 1 : 0) : splitRight()) }, '◫'),
     h('button', { class: 'icon-btn', title: withKey('Focus mode', 'focus'), onclick: toggleFocusMode }, '⛶'),
     h('button', { class: 'icon-btn', title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); contextMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.right - 200, clientY: r.bottom + 4 }, [
@@ -8569,7 +8570,7 @@ const SPECIAL = {
   tasks: { name: () => '☐ Tasks', title: 'Tasks', view: tasksView, refresh: refreshTasks, keys: tasksOwnKeys, open: openTaskAt, make: openTasks },
   search: { name: () => `⌕ ${S.searchQuery.trim() ? `Search: ${S.searchQuery.trim()}` : 'Search'}`, title: 'Search', view: searchView, refresh: () => runSearch(), keys: searchOwnKeys, open: (t, el) => el && openSearchHit(Number(el.dataset.hunk)), make: openSearchBuffer },
   runs: { name: () => '✦ Agent runs', title: 'Agent runs', view: runsView, refresh: () => loadRuns(), keys: runsOwnKeys, open: (t, el) => el && openReview(el.dataset.path), make: openRuns },
-  graph: { name: (t) => `\u25ce ${t.center ? `Graph: ${stem(t.center)}` : 'Graph'}`, title: 'Graph', view: graphView, refresh: (t) => loadGraph(t), keys: graphOwnKeys, open: openGraphAt, make: () => openGraph() },
+  graph: { name: (t) => `\u2042 ${t.center ? `Graph: ${stem(t.center)}` : 'Graph'}`, title: 'Graph', view: graphView, refresh: (t) => loadGraph(t), keys: graphOwnKeys, open: openGraphAt, make: () => openGraph() },
   memory: { name: () => '\u25a5 Memory use', title: 'Memory use', view: memoryView, refresh: (t) => loadMemory(t), open: () => {}, make: openMemory },
   messages: { name: () => '✉ Messages', title: 'Messages', view: messagesView, refresh: (t) => renderContent(t.group), open: copyMessageAt, make: openMessages },
   history: { name: (t) => `History: ${stem(t.path)}`, title: 'History', view: historyView, refresh: (t) => openHistory(t.path), keys: historyOwnKeys, open: (t) => openFile(t.path) },
@@ -9041,7 +9042,7 @@ function graphView(tab) {
       for (const n of d.near) wrap.append(row(n.path, n.name,
         h('span', { class: 'margin-graph-meta' }, `${n.hits} paragraph${n.hits === 1 ? '' : 's'} alike`),
         h('button', { class: 'mention-link', title: `Copy [[${stem(n.path)}]] to paste where it belongs`, onclick: () => copyGraphLink(n.path) }, 'Copy link'),
-        h('button', { class: 'mention-link', title: 'Put it in the middle', onclick: () => graphCenter(tab, n.path) }, '\u25ce')));
+        h('button', { class: 'mention-link', title: 'Put it in the middle', onclick: () => graphCenter(tab, n.path) }, '\u2042')));
     }
   }
   wrap.append(h('div', { class: 'section-label' }, `Notes with no links (${d.orphanCount} of ${d.notes})`));

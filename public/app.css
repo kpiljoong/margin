@@ -2626,12 +2626,15 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 .margin-graph-svg.moving { cursor: grabbing; }
 .margin-graph-edge { stroke: var(--fg-faint); stroke-width: 1; opacity: .45; vector-effect: non-scaling-stroke; }
 .margin-graph-node { cursor: pointer; }
-.margin-graph-node circle { fill: var(--fg-dim); stroke: var(--bg-2); stroke-width: 1.5; }
+.margin-graph-node circle { fill: var(--fg-dim); stroke: var(--bg-2); stroke-width: calc(1.5px * var(--gs)); }
 .margin-graph-node.hop2 circle { fill: var(--fg-faint); }
 .margin-graph-node.hop0 circle { fill: var(--accent); }
-.margin-graph-node text { fill: var(--fg-dim); font-family: var(--sans); font-size: 11px; paint-order: stroke; stroke: var(--bg-2); stroke-width: 3px; stroke-linejoin: round; }
-.margin-graph-node.hop0 text { fill: var(--fg); font-weight: 600; font-size: 12px; }
-.margin-graph-node.hop2 text { font-size: 10px; }
+.margin-graph-svg { --gs: 1; }
+.margin-graph-node text { fill: var(--fg-dim); font-family: var(--sans); font-size: calc(11px * var(--gs)); transform: translateY(calc(var(--r) * 1px + 3px * var(--gs))); paint-order: stroke; stroke: var(--bg-2); stroke-width: calc(3px * var(--gs)); stroke-linejoin: round; pointer-events: none; }
+.margin-graph-node.hop0 text { fill: var(--fg); font-weight: 600; font-size: calc(12px * var(--gs)); }
+.margin-graph-node.hop2 text { font-size: calc(10px * var(--gs)); }
+.margin-graph-svg.crowded:not(.near) .margin-graph-node.minor text { display: none; }
+.margin-graph-svg.crowded.lit .margin-graph-node.on text { display: inline; }
 .margin-graph-node:hover circle { fill: var(--accent); }
 .margin-graph-svg.lit .margin-graph-node:not(.on) { opacity: .25; }
 .margin-graph-svg.lit .margin-graph-edge.on { stroke: var(--accent); opacity: .9; }
