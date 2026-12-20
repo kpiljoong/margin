@@ -2,7 +2,8 @@
 // lint cannot: the page loads, a note opens, the canvas draws a flow, links
 // and presenting work, and a review's changes can be picked and applied.
 //
-//   npm run smoke            (or: node scripts/smoke.mjs --keep to leave it open)
+//   npm run smoke            (or: node scripts/smoke.mjs --keep to leave it open;
+//                            SMOKE_PORT=<port> for the debugging port)
 //
 // It uses its own settings folder and a throwaway workspace, and never
 // touches your own app, settings or notes. Any uncaught error in the page
@@ -14,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 9400 + Math.floor(Math.random() * 400);
+const PORT = Number(process.env.SMOKE_PORT) || 9400 + Math.floor(Math.random() * 400);
 const keep = process.argv.includes('--keep');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'margin-smoke-'));
 const userData = path.join(tmp, 'user-data');
