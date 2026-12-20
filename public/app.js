@@ -3614,6 +3614,7 @@ const COMMANDS = [
   ['Messages', () => openMessages()],
   ['Memory use (each process of the app, by window)', () => openMemory()],
   ['Graph: the notes around this one by their links', () => openGraph()],
+  ['Graph: notes with no links', () => openLonely()],
   ['Agent runs (as a buffer)', () => openRuns()],
   ['Search results (as a buffer)', () => openSearchBuffer()],
   ['Recipes: edit (RECIPES.md)', () => editRecipes()],
@@ -8572,6 +8573,7 @@ const SPECIAL = {
   search: { name: () => `⌕ ${S.searchQuery.trim() ? `Search: ${S.searchQuery.trim()}` : 'Search'}`, title: 'Search', view: searchView, refresh: () => runSearch(), keys: searchOwnKeys, open: (t, el) => el && openSearchHit(Number(el.dataset.hunk)), make: openSearchBuffer },
   runs: { name: () => '✦ Agent runs', title: 'Agent runs', view: runsView, refresh: () => loadRuns(), keys: runsOwnKeys, open: (t, el) => el && openReview(el.dataset.path), make: openRuns },
   graph: { name: (t) => `\u2042 ${t.center ? `Graph: ${stem(t.center)}` : 'Graph'}`, title: 'Graph', view: graphView, refresh: (t) => loadGraph(t), keys: graphOwnKeys, open: openGraphAt, make: () => openGraph() },
+  lonely: { name: () => '\u2042 Notes with no links', title: 'Notes with no links', view: lonelyView, refresh: (t) => loadLonely(t), open: (t, el) => el?.dataset.path && openFile(el.dataset.path), make: () => openLonely() },
   memory: { name: () => '\u25a5 Memory use', title: 'Memory use', view: memoryView, refresh: (t) => loadMemory(t), open: () => {}, make: openMemory },
   messages: { name: () => '✉ Messages', title: 'Messages', view: messagesView, refresh: (t) => renderContent(t.group), open: copyMessageAt, make: openMessages },
   history: { name: (t) => `History: ${stem(t.path)}`, title: 'History', view: historyView, refresh: (t) => openHistory(t.path), keys: historyOwnKeys, open: (t) => openFile(t.path) },
@@ -8590,6 +8592,7 @@ const BUFFER_KEYS = {
   runs: [['t', 'New task…'], ['v', 'Review the next run']],
   messages: [],
   memory: [],
+  lonely: [],
   graph: [['d', 'Links of links: show / hide'], ['f', 'Follow the note in view: on / off'], ['c', 'Copy a [[link]] to it'], ['m', 'Put it in the middle']],
   history: [['R', 'Restore this version…']],
   gitdiff: [],
@@ -9043,8 +9046,6 @@ function graphView(tab) {
   if (tab.stale) setTimeout(() => loadGraph(tab), 0);
   if (!d) { wrap.append(h('div', { class: 'review-note' }, 'Reading the links\u2026')); return wrap; }
   if (d.error) { wrap.append(h('div', { class: 'review-note' }, d.error)); return wrap; }
-  const row = (path, label, ...rest) => h('div', { class: 'margin-graph-row kb-item', 'data-path': path, title: path },
-    h('span', { class: 'margin-graph-name', onclick: () => graphOpen(tab, path) }, label), ...rest);
   const center = d.center;
   wrap.append(h('div', { class: 'review-head' },
     h('div', { class: 'task' }, center ? `Graph: ${stem(center)}` : 'Graph'),
@@ -9061,29 +9062,50 @@ function graphView(tab) {
       tab.graphPic?.svg.graphStop();
       tab.graphPic = { data: d, svg: graphPicture(d, { onPick: (p) => graphCenter(tab, p), onOpen: (p) => graphOpen(tab, p), from }) };
     }
-    const pic = h('div', { class: 'margin-graph-box' }, tab.graphPic.svg);
+    const pic = h('div', { class: 'margin-graph-box', title: '' }, tab.graphPic.svg);
     requestAnimationFrame(() => tab.graphPic?.svg.graphRun());
-    wrap.append(pic, h('div', { class: 'margin-graph-hint' }, d.nodes.length > 1 ? `Click a note to open it${tab.follow ? ' (it comes to the middle)' : ''}, ${isMac ? '\u2325' : 'Alt+'}click to put it in the middle only, drag it to move it. The wheel zooms, a drag elsewhere moves the view.` : 'No links to it or from it yet.'));
-    if (d.missing?.length) {
-      wrap.append(h('div', { class: 'section-label' }, `Links to notes not written yet (${d.missing.length})`));
-      for (const m of d.missing) wrap.append(h('div', { class: 'margin-graph-row kb-item', 'data-missing': m, title: `Write [[${m}]]` },
-        h('span', { class: 'margin-graph-name margin-graph-missing', onclick: () => graphWrite(tab, m) }, `[[${m}]]`)));
-    }
-    if (d.near === null) {
-      wrap.append(h('div', { class: 'section-label' }, 'Close in meaning, no link'),
-        h('div', { class: 'margin-graph-hint' }, 'With \u201cThe margin understands\u201d on (Settings), notes about the same thing that no link joins show here.'));
-    } else if (d.near?.length) {
-      wrap.append(h('div', { class: 'section-label' }, `Close in meaning, no link (${d.near.length})`));
-      for (const n of d.near) wrap.append(row(n.path, n.name,
-        h('span', { class: 'margin-graph-meta' }, `${n.hits} paragraph${n.hits === 1 ? '' : 's'} alike`),
-        h('button', { class: 'mention-link', title: `Copy [[${stem(n.path)}]] to paste where it belongs`, onclick: () => copyGraphLink(n.path) }, 'Copy link'),
-        h('button', { class: 'mention-link', title: 'Put it in the middle', onclick: () => graphCenter(tab, n.path) }, '\u2042')));
-    }
+    wrap.append(pic);
+    // Under it, a line or two: what it links to that isn't written yet, the
+    // notes alike that no link joins (the local model), and the vault's
+    // notes with no link at all (a list of their own).
+    const chips = h('div', { class: 'margin-graph-chips' });
+    for (const m of d.missing || []) chips.append(h('button', { class: 'margin-graph-chip missing kb-item', 'data-missing': m, title: `Not written yet: write [[${m}]]`, onclick: () => graphWrite(tab, m) }, `+ ${basename(m)}`));
+    for (const n of d.near || []) chips.append(h('span', { class: 'margin-graph-chip near kb-item', 'data-path': n.path, title: `${n.path}\nAlike in ${n.hits} paragraph${n.hits === 1 ? '' : 's'}, no link: click to open it` },
+      h('span', { class: 'margin-graph-chip-name', onclick: () => graphOpen(tab, n.path) }, `\u2248 ${n.name}`),
+      h('button', { class: 'margin-graph-chip-act', title: `Copy [[${stem(n.path)}]] to paste where it belongs`, onclick: () => copyGraphLink(n.path) }, '[[ ]]')));
+    if (chips.childElementCount) wrap.append(chips);
+    const foot = h('div', { class: 'margin-graph-foot' },
+      h('span', {}, d.nodes.length > 1 ? `Click: open${tab.follow ? ' (it comes to the middle)' : ''}. ${isMac ? '\u2325' : 'Alt+'}click: to the middle only. Drag: move it.` : 'No links to it or from it yet.'));
+    if (d.near === null) foot.append(h('span', { title: 'With \u201cThe margin understands\u201d on (Settings), notes about the same thing that no link joins show here, marked \u2248.' }, 'Notes alike: off'));
+    foot.append(h('button', { class: 'margin-graph-lonely', title: 'The notes nothing links to and that link to nothing', onclick: () => openLonely() }, `${d.orphanCount.toLocaleString()} notes with no links \u2192`));
+    wrap.append(foot);
+  } else {
+    wrap.append(h('div', { class: 'margin-graph-foot' }, h('button', { class: 'margin-graph-lonely', onclick: () => openLonely() }, `${d.orphanCount.toLocaleString()} notes with no links \u2192`)));
   }
-  wrap.append(h('div', { class: 'section-label' }, `Notes with no links (${d.orphanCount} of ${d.notes})`));
-  if (!d.orphans.length) wrap.append(h('div', { class: 'margin-graph-hint' }, 'Every note links or is linked.'));
-  for (const o of d.orphans) wrap.append(row(o.path, o.name, h('span', { class: 'margin-graph-meta' }, dirname(o.path))));
-  if (d.orphanCount > d.orphans.length) wrap.append(h('div', { class: 'margin-graph-hint' }, `and ${d.orphanCount - d.orphans.length} more`));
+  return wrap;
+}
+
+// ---- notes with no links (from Graph): the notes nothing links to and
+// that link to nothing, the newest first, by folder; to link or let be.
+function openLonely() { const tab = openSpecial('lonely'); loadLonely(tab); }
+async function loadLonely(tab) {
+  try { tab.data = await api('GET', '/api/graph?orphans=all'); } catch (e) { tab.data = { error: e.message }; }
+  redrawSpecial('lonely');
+}
+function lonelyView(tab) {
+  const wrap = h('div', { class: 'review buffer-list margin-lonely' });
+  const d = tab.data;
+  if (!d) { wrap.append(h('div', { class: 'review-note' }, 'Reading the links\u2026')); return wrap; }
+  if (d.error) { wrap.append(h('div', { class: 'review-note' }, d.error)); return wrap; }
+  wrap.append(h('div', { class: 'review-head' },
+    h('div', { class: 'task' }, `Notes with no links: ${d.orphanCount.toLocaleString()} of ${d.notes.toLocaleString()}`),
+    h('div', { class: 'meta' }, h('span', {}, 'Nothing links to them and they link to nothing. The newest first.'))));
+  if (!d.orphans.length) wrap.append(h('div', { class: 'review-note' }, 'Every note links or is linked.'));
+  for (const o of d.orphans) wrap.append(h('div', { class: 'margin-graph-row kb-item', 'data-path': o.path, title: o.path },
+    h('span', { class: 'margin-graph-name', onclick: () => openFile(o.path) }, o.name),
+    h('span', { class: 'margin-graph-meta' }, dirname(o.path)),
+    h('span', { class: 'margin-graph-day' }, o.mtime ? new Date(o.mtime).toISOString().slice(0, 10) : '')));
+  if (d.orphanCount > d.orphans.length) wrap.append(h('div', { class: 'margin-graph-hint' }, `and ${(d.orphanCount - d.orphans.length).toLocaleString()} more`));
   return wrap;
 }
 

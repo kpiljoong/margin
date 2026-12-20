@@ -106,7 +106,8 @@ test('suggesting: the note untouched until applied; comments beside it, read by 
   const g = await api('GET', '/api/graph?path=m.md&depth=2');
   assert.equal(g.center, 'm.md');
   assert.deepEqual(g.nodes.map((n) => [n.path, n.hop]), [['m.md', 0]]);
-  assert.deepEqual([g.near, g.missing, g.orphanCount, g.orphans.map((o) => o.path).sort()], [null, [], 2, ['m.md', 'sub/n.md']]);
+  assert.deepEqual([g.near, g.missing, g.orphanCount, g.orphans], [null, [], 2, []]);
+  assert.deepEqual((await api('GET', '/api/graph?orphans=all')).orphans.map((o) => o.path).sort(), ['m.md', 'sub/n.md']);
   assert.equal((await api('GET', '/api/graph?path=nope.md')).center, null);
 
   // Comments go with a renamed note.

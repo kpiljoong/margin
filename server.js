@@ -571,13 +571,13 @@ function wikiInit() {
 // and 2), the links it has to notes that aren't there, the notes close to
 // it in meaning that no link joins (the local model, when it is on), and the
 // notes with no link at all. Names only: nothing is sent anywhere.
-async function graphAround(rel, depth) {
+async function graphAround(rel, depth, all = false) {
   const w = wikiState();
   w.links ||= linkgraph.linkMap(w.graph);
   const nodes = w.graph.nodes;
   const nameOf = (p) => nodes.get(p)?.name || path.posix.basename(p).replace(/\.[^.]+$/, '');
   const lone = linkgraph.orphans(w.links, (p) => nodes.get(p)?.mtime || 0);
-  const res = { notes: nodes.size, orphans: lone.slice(0, 60).map((p) => ({ path: p, name: nameOf(p) })), orphanCount: lone.length };
+  const res = { notes: nodes.size, orphans: lone.slice(0, all ? 5000 : 0).map((p) => ({ path: p, name: nameOf(p), mtime: nodes.get(p)?.mtime || 0 })), orphanCount: lone.length };
   const center = typeof rel === 'string' && w.links.out.has(rel) ? rel : null;
   if (!center) return { ...res, center: null };
   const a = linkgraph.around(w.links, center, { depth: depth === 1 ? 1 : 2, max: 80 });
@@ -3598,7 +3598,7 @@ async function routeApi(method, url, body) {
   if (method === 'GET' && p === '/api/tasks') return listTasks();
   if (method === 'GET' && p === '/api/wiki') return wikiInfo();
   if (method === 'POST' && p === '/api/wiki/init') return wikiInit();
-  if (method === 'GET' && p === '/api/graph') return graphAround(url.searchParams.get('path'), Number(url.searchParams.get('depth')));
+  if (method === 'GET' && p === '/api/graph') return graphAround(url.searchParams.get('path'), Number(url.searchParams.get('depth')), url.searchParams.get('orphans') === 'all');
   if (method === 'GET' && p === '/api/recall') return recallLines(url.searchParams.get('sig') || '');
   if (method === 'POST' && p === '/api/recall/known') return addKnown(body || {});
   if (method === 'POST' && p === '/api/recall/judge') return recallJudge(body || {});
