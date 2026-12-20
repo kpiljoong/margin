@@ -2671,3 +2671,8 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 .margin-graph-rel { flex: none; font-size: 11px; color: var(--accent); }
 .margin-graph-rel.r-against { color: var(--warn); }
 .margin-graph-why { flex: 1; min-width: 0; color: var(--fg-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.margin-linkfind-note { margin: 6px 0 10px; }
+.margin-linkfind-title { display: flex; align-items: baseline; gap: 8px; font-weight: 600; font-size: 13px; padding: 2px 4px; cursor: pointer; border-radius: var(--radius); }
+.margin-linkfind-title:hover { color: var(--accent); }
+.margin-linkfind-note .margin-graph-link { padding-left: 14px; cursor: default; }
+.margin-linkfind-proposed { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0 0 8px; font-size: 12px; color: var(--fg-dim); }

@@ -1,6 +1,7 @@
 // The link at a place in a line of Markdown, for ⌘/Ctrl-click in the editor:
 // [[Note]] / [[Note#Section|label]] / ![[embed]], [text](url) / ![alt](img),
 // and bare web addresses. Plain logic (test/links.test.mjs).
+import { parasOf, excerptOf, withLink } from './recall.js';
 //
 // → { kind: 'wiki', target } | { kind: 'md', target, image } | { kind: 'url', target } | null
 export function linkAt(line, col) {
@@ -26,4 +27,33 @@ export function mdNoteNames(line) {
     out.push(d.split('/').pop());
   }
   return out;
+}
+
+// Links Claude found, put in a note (Find links): each [[name]] at the end
+// of the paragraph it was found near (picks: [{ line, excerpt, name }], the
+// paragraph's first line and words as they were read); one gone or changed
+// since is left out, one there already is not put twice. → { text, lines
+// (the lines changed, from 0), missed }.
+export function withLinks(text, picks) {
+  const paras = parasOf(text);
+  const lines = String(text).split('\n');
+  const changed = new Set();
+  let missed = 0;
+  for (const x of picks) {
+    const p = paras.find((q) => q.line === x.line && excerptOf(q.text) === x.excerpt);
+    if (!p) { missed++; continue; }
+    if (lines.slice(p.line, p.last + 1).some((l) => l.toLowerCase().includes(`[[${x.name.toLowerCase()}`))) continue;
+    lines[p.last] = withLink(lines[p.last], x.name);
+    changed.add(p.last);
+  }
+  return { text: lines.join('\n'), lines: [...changed].sort((a, b) => a - b), missed };
+}
+
+// The notes to find links for in a folder ('' the whole vault): those with
+// no links first (in the order given), then the rest. → [paths].
+export function linkQueue(notes, dir, lonely) {
+  const inDir = (p) => !dir || p.startsWith(`${dir}/`);
+  const first = lonely.filter((p) => inDir(p) && notes.includes(p));
+  const had = new Set(first);
+  return [...first, ...notes.filter((p) => inDir(p) && !had.has(p))];
 }

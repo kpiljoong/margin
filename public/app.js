@@ -2,7 +2,7 @@ import { renderMarkdown, outline, slug } from './markdown.js';
 import { glide, hold, enter } from './motion.js';
 import { parseXywh, cropParts } from './regions.js';
 import { store } from './store.js';
-import { linkAt, mdNoteNames } from './links.js';
+import { linkAt, mdNoteNames, withLinks, linkQueue } from './links.js';
 import { PreviewFind, findRanges } from './previewfind.js';
 import { anchorOf, sourceRange, previewPieces, inOrder, forAgent, forAgentAll, sentOf, sinceSent, wordDiff as sinceDiff } from './comment-list.js';
 import { openLeader, linkHints, pickHint } from './leader.js';
@@ -3628,6 +3628,7 @@ const COMMANDS = [
   ['Memory use (each process of the app, by window)', () => openMemory()],
   ['Graph: the notes around this one by their links', () => openGraph()],
   ['Graph: notes with no links', () => openLonely()],
+  ['Graph: find links for the notes of a folder\u2026', () => findLinksIn()],
   ['Agent runs (as a buffer)', () => openRuns()],
   ['Search results (as a buffer)', () => openSearchBuffer()],
   ['Recipes: edit (RECIPES.md)', () => editRecipes()],
@@ -4387,6 +4388,7 @@ function folderMenu(e, dir) {
     { label: 'Start a lecture here…', run: () => startRoom('lecture', dir) },
     { label: 'Take notes here (meeting room)…', run: () => startRoom('note-taking', dir) },
     { label: 'New Mermaid diagram here…', run: () => newMermaidFile(dir) },
+    { label: dir ? 'Find links for its notes (Claude)\u2026' : 'Find links for all notes (Claude)\u2026', run: () => findLinksIn(dir) },
     { label: dir ? 'Copy its comments for an agent' : 'Copy all comments for an agent', run: () => copyFolderComments(dir) },
     dir ? { label: 'Copy path (in the workspace)', run: () => navigator.clipboard.writeText(dir).then(() => toast(`Copied: ${dir}`)) } : null,
     S.info?.root ? { label: 'Copy full path', run: () => { const p = dir ? fullPath(dir) : String(S.info.root); navigator.clipboard.writeText(p).then(() => toast(`Copied: ${p}`)); } } : null,
@@ -8586,6 +8588,7 @@ const SPECIAL = {
   search: { name: () => `⌕ ${S.searchQuery.trim() ? `Search: ${S.searchQuery.trim()}` : 'Search'}`, title: 'Search', view: searchView, refresh: () => runSearch(), keys: searchOwnKeys, open: (t, el) => el && openSearchHit(Number(el.dataset.hunk)), make: openSearchBuffer },
   runs: { name: () => '✦ Agent runs', title: 'Agent runs', view: runsView, refresh: () => loadRuns(), keys: runsOwnKeys, open: (t, el) => el && openReview(el.dataset.path), make: openRuns },
   graph: { name: (t) => `\u2042 ${t.center ? `Graph: ${stem(t.center)}` : 'Graph'}`, title: 'Graph', view: graphView, refresh: (t) => loadGraph(t), keys: graphOwnKeys, open: openGraphAt, make: () => openGraph() },
+  linkfind: { name: (t) => `\u2042 Links: ${t.dir === null ? 'notes with no links' : t.dir || 'all notes'}`, title: 'Find links', view: linkFindView, refresh: () => {}, open: (t, el) => el?.dataset.path && openFile(el.dataset.path), make: () => findLinksIn() },
   lonely: { name: () => '\u2042 Notes with no links', title: 'Notes with no links', view: lonelyView, refresh: (t) => loadLonely(t), open: (t, el) => el?.dataset.path && openFile(el.dataset.path), make: () => openLonely() },
   memory: { name: () => '\u25a5 Memory use', title: 'Memory use', view: memoryView, refresh: (t) => loadMemory(t), open: () => {}, make: openMemory },
   messages: { name: () => '✉ Messages', title: 'Messages', view: messagesView, refresh: (t) => renderContent(t.group), open: copyMessageAt, make: openMessages },
@@ -8606,6 +8609,7 @@ const BUFFER_KEYS = {
   messages: [],
   memory: [],
   lonely: [],
+  linkfind: [],
   graph: [['d', 'Links of links: show / hide'], ['f', 'Follow the note in view: on / off'], ['c', 'Copy a [[link]] to it'], ['m', 'Put it in the middle'], ['l', 'Find links for it with Claude']],
   history: [['R', 'Restore this version…']],
   gitdiff: [],
@@ -9193,13 +9197,125 @@ function lonelyView(tab) {
   if (d.error) { wrap.append(h('div', { class: 'review-note' }, d.error)); return wrap; }
   wrap.append(h('div', { class: 'review-head' },
     h('div', { class: 'task' }, `Notes with no links: ${d.orphanCount.toLocaleString()} of ${d.notes.toLocaleString()}`),
-    h('div', { class: 'meta' }, h('span', {}, 'Nothing links to them and they link to nothing. The newest first.'))));
+    h('div', { class: 'meta' }, h('span', {}, 'Nothing links to them and they link to nothing. The newest first.'),
+      d.orphans.length ? h('button', { class: 'btn small', title: 'Ask Claude which notes each of them belongs linked to, the newest first', onclick: () => findLinksIn(null) }, 'Find links for them\u2026') : null)));
   if (!d.orphans.length) wrap.append(h('div', { class: 'review-note' }, 'Every note links or is linked.'));
   for (const o of d.orphans) wrap.append(h('div', { class: 'margin-graph-row kb-item', 'data-path': o.path, title: o.path },
     h('span', { class: 'margin-graph-name', onclick: () => openFile(o.path) }, o.name),
     h('span', { class: 'margin-graph-meta' }, dirname(o.path)),
     h('span', { class: 'margin-graph-day' }, o.mtime ? new Date(o.mtime).toISOString().slice(0, 10) : '')));
   if (d.orphanCount > d.orphans.length) wrap.append(h('div', { class: 'margin-graph-hint' }, `and ${(d.orphanCount - d.orphans.length).toLocaleString()} more`));
+  return wrap;
+}
+
+// ---- Find links for many notes (a folder's, or those with no links):
+// Graph's Find links for each in turn, LINK_BATCH at a time (the ones with
+// no links first); what Claude keeps listed by note, each ticked to go:
+// Propose puts them in each note as a red pen review of its own (why beside
+// each line), none opened by itself. dir: a folder ('' all), or null for
+// the notes with no links.
+const LINK_BATCH = 20;
+async function findLinksIn(dir) {
+  if (dir === undefined) {
+    const dirs = [...new Set(S.files.filter((f) => isNote(f.path)).flatMap((f) => f.path.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))))].sort();
+    const here = dirname(fileTab()?.path || '');
+    const list = ['', ...(here ? [here, ...dirs.filter((d) => d !== here)] : dirs)];
+    picker({ placeholder: 'Find links for the notes of a folder\u2026', source: (q) => list.map((d) => ({ d, m: fuzzy(q, d || '(all notes)') })).filter((x) => x.m).map(({ d, m }) => ({ icon: '\u2042', label: d ? marked(d, m.idx) : '(all notes)', hint: `${S.files.filter((f) => isNote(f.path) && (!d || f.path.startsWith(`${d}/`))).length} notes`, run: () => findLinksIn(d) })) });
+    return;
+  }
+  let lonely = [];
+  try { lonely = (await api('GET', '/api/graph?orphans=all')).orphans.map((o) => o.path); } catch (e) { toast(e.message, 'error'); return; }
+  const notes = S.files.filter((f) => isNote(f.path) && !isTemplate(f.path)).map((f) => f.path);
+  const queue = dir === null ? lonely : linkQueue(notes, dir, lonely);
+  if (!queue.length) { toast('No notes there.'); return; }
+  const n = Math.min(LINK_BATCH, queue.length);
+  if (!(await askConfirm(`For ${n} of its ${queue.length} notes (those with no links first), the paragraphs that other notes are near go to Claude, with a paragraph of each of those, through the Claude Code agent you signed in to: about a few seconds a note. A private note, or one .agentnotesignore names, is never sent. Nothing in your notes changes but by what you propose and accept.`, { okLabel: `Find links for ${n}` }))) return;
+  const tab = openSpecial('linkfind');
+  Object.assign(tab, { dir, queue, done: [], at: 0, run: (tab.run || 0) + 1, proposed: [] });
+  linkFindNext(tab);
+}
+async function linkFindNext(tab) {
+  const run = tab.run;
+  const end = Math.min(tab.queue.length, tab.at + LINK_BATCH);
+  tab.reading = true;
+  redrawSpecial('linkfind');
+  while (tab.at < end) {
+    const p = tab.queue[tab.at];
+    let r;
+    try { r = await api('POST', '/api/graph/links', { path: p }); } catch (e) { r = { error: e.message }; }
+    if (tab.run !== run || !S.tabs.includes(tab)) return;
+    tab.done.push({ path: p, links: (r.links || []).map((x) => ({ ...x, on: true })), found: r.links?.length || 0, error: r.error || null });
+    tab.at++;
+    redrawSpecial('linkfind');
+  }
+  tab.reading = false;
+  redrawSpecial('linkfind');
+}
+// The links ticked of one note, as a red pen review (agent: Review), each
+// line it brings with why. → the review's id, or null (nothing to change).
+async function proposeLinks(p, picks) {
+  const t = S.tabs.find((x) => x.kind === 'file' && x.path === p);
+  if (t) {
+    await flushAutosave(t);
+    if (t.conflict || t.content !== t.saved) throw new Error(`Save ${stem(p)} first: the proposal starts from the note on disk.`);
+  }
+  const f = await api('GET', `/api/file?path=${encodeURIComponent(p)}`);
+  const disk = fromDisk(f.content);
+  const r = withLinks(disk.content, picks);
+  if (!r.lines.length) return null;
+  const lines = r.text.split('\n');
+  const comments = r.lines.map((i) => ({ quote: lines[i], comment: picks.filter((x) => lines[i].includes(`[[${x.name}]]`)).map((x) => `[[${x.name}]] ${LINK_REL_LABEL[x.rel].toLowerCase()}: ${x.why}`).join('\n') }));
+  const res = await api('POST', '/api/desk/propose', { path: p, text: toDisk(r.text, disk.eol), task: `Links found: ${basename(p)}`, comments });
+  return res.same ? null : res.id;
+}
+async function proposeFoundLinks(tab) {
+  const todo = tab.done.filter((d) => d.links.some((x) => x.on));
+  let made = 0;
+  for (const d of todo) {
+    try {
+      const id = await proposeLinks(d.path, d.links.filter((x) => x.on));
+      if (id) { tab.proposed.push({ path: d.path, id }); made++; }
+      d.links = d.links.filter((x) => !x.on);
+    } catch (e) { toast(e.message, 'error'); }
+  }
+  await loadRuns();
+  toast(made ? `Proposed in ${made} note${made === 1 ? '' : 's'}: each a red pen review to accept` : 'Nothing to propose: those paragraphs changed.');
+  redrawSpecial('linkfind');
+}
+async function linkFindOff(tab, d, x) {
+  try { await api('POST', '/api/graph/links/off', { path: d.path, other: x.path }); } catch (e) { toast(e.message, 'error'); return; }
+  d.links = d.links.filter((y) => y !== x);
+  redrawSpecial('linkfind');
+}
+function linkFindView(tab) {
+  const wrap = h('div', { class: 'review buffer-list margin-linkfind' });
+  if (!tab.queue) { wrap.append(h('div', { class: 'review-note' }, 'Pick a folder: M-x Graph: find links for the notes of a folder\u2026')); return wrap; }
+  const ticked = tab.done.flatMap((d) => d.links.filter((x) => x.on));
+  const notesTicked = tab.done.filter((d) => d.links.some((x) => x.on)).length;
+  wrap.append(h('div', { class: 'review-head' },
+    h('div', { class: 'task' }, `Find links: ${tab.dir === null ? 'notes with no links' : tab.dir || 'all notes'}`),
+    h('div', { class: 'meta' },
+      h('span', {}, tab.reading ? `Reading ${tab.at + 1} of ${Math.min(tab.queue.length, Math.ceil((tab.at + 1) / LINK_BATCH) * LINK_BATCH)}\u2026` : `Read ${tab.at} of ${tab.queue.length} notes`),
+      tab.reading ? h('span', { class: 'margin-dots' }, h('i'), h('i'), h('i')) : null,
+      !tab.reading && tab.at < tab.queue.length ? h('button', { class: 'btn small', onclick: () => linkFindNext(tab) }, `Next ${Math.min(LINK_BATCH, tab.queue.length - tab.at)}`) : null,
+      ticked.length ? h('button', { class: 'btn small primary', title: 'Each note gets a red pen review of its own, with why beside each link; nothing changes until you accept it', onclick: () => proposeFoundLinks(tab) }, `Propose ${ticked.length} link${ticked.length === 1 ? '' : 's'} in ${notesTicked} note${notesTicked === 1 ? '' : 's'}`) : null)));
+  if (tab.proposed.length) wrap.append(h('div', { class: 'margin-linkfind-proposed' }, h('span', {}, 'Proposed, to accept or not:'),
+    tab.proposed.map((x) => h('button', { class: 'margin-graph-chip', title: 'Open its red pen review', onclick: () => openReview(x.id) }, stem(x.path)))));
+  const quiet = [];
+  for (const d of tab.done) {
+    if (d.error) { quiet.push(`${stem(d.path)}: ${d.error}`); continue; }
+    if (!d.found) { quiet.push(stem(d.path)); continue; }
+    if (!d.links.length) continue;
+    wrap.append(h('div', { class: 'margin-linkfind-note' },
+      h('div', { class: 'margin-linkfind-title kb-item', 'data-path': d.path, title: d.path, onclick: () => openFile(d.path) }, stem(d.path), h('span', { class: 'margin-graph-meta' }, dirname(d.path))),
+      d.links.map((x) => h('label', { class: 'margin-graph-link', title: `${x.path}\nAt the end of \u201c${x.excerpt}\u201d` },
+        h('input', { type: 'checkbox', checked: x.on, onchange: (e) => { x.on = e.target.checked; redrawSpecial('linkfind'); } }),
+        h('span', { class: 'margin-graph-name' }, x.name),
+        h('span', { class: `margin-graph-rel r-${x.rel}` }, LINK_REL_LABEL[x.rel]),
+        h('span', { class: 'margin-graph-why' }, x.why),
+        h('button', { class: 'btn small', title: 'Not asked about again', onclick: (e) => { e.preventDefault(); linkFindOff(tab, d, x); } }, 'Not related')))));
+  }
+  if (quiet.length) wrap.append(h('div', { class: 'margin-graph-hint', title: quiet.join('\n') }, `Nothing to link for ${quiet.length} note${quiet.length === 1 ? '' : 's'}: ${quiet.slice(0, 8).join(', ')}${quiet.length > 8 ? '\u2026' : ''}`));
   return wrap;
 }
 
