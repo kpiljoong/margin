@@ -1,8 +1,8 @@
 // Graph: a note and the notes around it by their [[links]] (server.js
 // graphAround), laid out by springs (links pull, every note pushes the
 // others away) and drawn as SVG, moving as they settle. A click on a note
-// puts it in the middle, a double click opens it, a drag moves it (the ones
-// joined to it follow); the wheel zooms, a drag elsewhere moves the view.
+// opens it (⌥-click: puts it in the middle), a drag moves it (the ones joined
+// to it follow); the wheel zooms, a drag elsewhere moves the view.
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const GRAVITY = 0.06;
@@ -121,8 +121,8 @@ function svg(tag, attrs = {}) {
 }
 
 // data: graphAround's answer → the picture (an <svg>), moving as it settles
-// (at once with reduced motion). onPick(path): put it in the middle;
-// onOpen(path): open it; from: where the notes were in the picture before
+// (at once with reduced motion). onOpen(path): a click, open it;
+// onPick(path): an ⌥-click, put it in the middle; from: where the notes were in the picture before
 // (svg.graphPlaces()), so the ones in both glide to their new places.
 // svg.graphRun() goes on after it was out of view; svg.graphStop() stops it
 // for good.
@@ -264,22 +264,15 @@ export function graphPicture(data, { onPick, onOpen, from = null }) {
     view.y = drag.vy - dy * drag.s;
     setView();
   });
-  let clickTimer = 0;
-  root.addEventListener('pointerup', () => {
+  root.addEventListener('pointerup', (e) => {
     const d = drag;
     drag = null;
     root.classList.remove('moving');
     if (d?.on && d.moved) { sim.unpin(d.on); run(); }
     if (!d || d.moved || !d.on) return;
-    // One click: to the middle (a little later, so a double click opens).
-    clearTimeout(clickTimer);
-    clickTimer = setTimeout(() => onPick(d.on), 250);
-  });
-  root.addEventListener('dblclick', (e) => {
-    const p = e.target.closest('.margin-graph-node')?.dataset.path;
-    if (!p) return;
-    clearTimeout(clickTimer);
-    onOpen(p);
+    // A click opens the note (as Obsidian's); with ⌥ (Alt) it only comes to
+    // the middle.
+    if (e.altKey) onPick(d.on); else onOpen(d.on);
   });
   return root;
 }

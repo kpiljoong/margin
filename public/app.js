@@ -8965,11 +8965,32 @@ function memoryView(tab) {
 // written yet, notes close to it in meaning that no link joins (the local
 // model, when on), and the notes with no link at all. It follows the note
 // in view unless told not to.
+// Beside the note (the other pane, made when there is one only), so the two
+// are seen together and it follows the notes you go through; the note keeps
+// the focus.
 function openGraph(path) {
-  const from = path || fileTab()?.path;
-  const tab = openSpecial('graph', { center: null, depth: 2, follow: true });
+  const note = fileTab();
+  const from = path || note?.path;
+  let tab = S.tabs.find((t) => t.kind === 'graph');
+  if (!note) {
+    tab = openSpecial('graph', { center: null, depth: 2, follow: true });
+  } else {
+    const side = ensureSecondGroup() && (note.group === 1 ? 0 : 1);
+    if (!tab) { tab = { id: 'graph', kind: 'graph', group: side, center: null, depth: 2, follow: true }; S.tabs.push(tab); }
+    else if (tab.group !== side) { tab.group = side; closeGroupIfEmpty(); }
+    S.groups[tab.group].active = tab.id;
+    S.focus = note.group;
+    persist();
+    render();
+    requestAnimationFrame(() => { if (isAttached(note)) note.editor.focus(); });
+  }
   if (from && isNote(from)) tab.center = from;
   loadGraph(tab);
+}
+// A note opened from the graph: in the pane beside it (the note's).
+function graphOpen(tab, path) {
+  if (S.groups.length > 1) openFile(path, { side: true, beside: tab.group });
+  else openFile(path);
 }
 async function loadGraph(tab) {
   const seq = (tab.seq || 0) + 1;
@@ -8999,10 +9020,15 @@ function copyGraphLink(path) {
   const link = `[[${stem(path)}]]`;
   navigator.clipboard.writeText(link).then(() => toast(`Copied ${link}`), () => toast('Couldn\u2019t copy', 'error'));
 }
+// A link to a note not written yet: written (asked first) in the note's pane.
+function graphWrite(tab, name) {
+  if (S.groups.length > 1) S.focus = tab.group === 1 ? 0 : 1;
+  followOrCreate(name, tab.data?.center);
+}
 function openGraphAt(tab, el) {
   if (!el) return;
-  if (el.dataset.missing) followOrCreate(el.dataset.missing, tab.data?.center);
-  else if (el.dataset.path) openFile(el.dataset.path);
+  if (el.dataset.missing) graphWrite(tab, el.dataset.missing);
+  else if (el.dataset.path) graphOpen(tab, el.dataset.path);
 }
 function graphOwnKeys(e, tab, { cur }) {
   if (e.key === 'd') { tab.depth = tab.depth === 1 ? 2 : 1; loadGraph(tab); return true; }
@@ -9018,30 +9044,30 @@ function graphView(tab) {
   if (!d) { wrap.append(h('div', { class: 'review-note' }, 'Reading the links\u2026')); return wrap; }
   if (d.error) { wrap.append(h('div', { class: 'review-note' }, d.error)); return wrap; }
   const row = (path, label, ...rest) => h('div', { class: 'margin-graph-row kb-item', 'data-path': path, title: path },
-    h('span', { class: 'margin-graph-name', onclick: () => openFile(path) }, label), ...rest);
+    h('span', { class: 'margin-graph-name', onclick: () => graphOpen(tab, path) }, label), ...rest);
   const center = d.center;
   wrap.append(h('div', { class: 'review-head' },
     h('div', { class: 'task' }, center ? `Graph: ${stem(center)}` : 'Graph'),
     h('div', { class: 'meta' },
       h('span', {}, center ? `${d.nodes.length - 1} note${d.nodes.length === 2 ? '' : 's'} around it${d.hidden ? `, ${d.hidden} more not shown` : ''}` : 'Open a note to see the notes around it.'),
-      center ? h('button', { class: `btn small${tab.depth === 2 ? ' on' : ''}`, title: 'The notes linked to the ones it links to (d)', onclick: () => { tab.depth = tab.depth === 1 ? 2 : 1; loadGraph(tab); } }, tab.depth === 2 ? 'Links of links: shown' : 'Links of links: hidden') : null,
-      h('button', { class: `btn small${tab.follow ? ' on' : ''}`, title: 'Put the note you open in the middle (f)', onclick: () => pressBufferKey(tab, 'f') }, tab.follow ? 'Follows the note in view' : 'Stays on this note'),
-      center ? h('button', { class: 'btn small', onclick: () => openFile(center) }, 'Open it') : null)));
+      center ? h('button', { class: `btn small${tab.depth === 2 ? ' on' : ''}`, title: 'Show the notes linked to the ones it links to (d)', onclick: () => { tab.depth = tab.depth === 1 ? 2 : 1; loadGraph(tab); } }, `Links of links: ${tab.depth === 2 ? 'on' : 'off'}`) : null,
+      h('button', { class: `btn small${tab.follow ? ' on' : ''}`, title: 'On: the note you open goes in the middle. Off: it stays on this one (f)', onclick: () => pressBufferKey(tab, 'f') }, `Follow: ${tab.follow ? 'on' : 'off'}`),
+      center ? h('button', { class: 'btn small', onclick: () => graphOpen(tab, center) }, 'Open it') : null)));
   if (center) {
     // The picture is kept while the answer is the same (back in view, it goes
     // on as it was); a new one starts from where the notes were.
     if (tab.graphPic?.data !== d) {
       const from = tab.graphPic?.svg.graphPlaces();
       tab.graphPic?.svg.graphStop();
-      tab.graphPic = { data: d, svg: graphPicture(d, { onPick: (p) => graphCenter(tab, p), onOpen: (p) => openFile(p), from }) };
+      tab.graphPic = { data: d, svg: graphPicture(d, { onPick: (p) => graphCenter(tab, p), onOpen: (p) => graphOpen(tab, p), from }) };
     }
     const pic = h('div', { class: 'margin-graph-box' }, tab.graphPic.svg);
     requestAnimationFrame(() => tab.graphPic?.svg.graphRun());
-    wrap.append(pic, h('div', { class: 'margin-graph-hint' }, d.nodes.length > 1 ? 'Click a note to put it in the middle, double-click to open it, drag it to move it. The wheel zooms, a drag elsewhere moves the view.' : 'No links to it or from it yet.'));
+    wrap.append(pic, h('div', { class: 'margin-graph-hint' }, d.nodes.length > 1 ? `Click a note to open it${tab.follow ? ' (it comes to the middle)' : ''}, ${isMac ? '\u2325' : 'Alt+'}click to put it in the middle only, drag it to move it. The wheel zooms, a drag elsewhere moves the view.` : 'No links to it or from it yet.'));
     if (d.missing?.length) {
       wrap.append(h('div', { class: 'section-label' }, `Links to notes not written yet (${d.missing.length})`));
       for (const m of d.missing) wrap.append(h('div', { class: 'margin-graph-row kb-item', 'data-missing': m, title: `Write [[${m}]]` },
-        h('span', { class: 'margin-graph-name margin-graph-missing', onclick: () => followOrCreate(m, center) }, `[[${m}]]`)));
+        h('span', { class: 'margin-graph-name margin-graph-missing', onclick: () => graphWrite(tab, m) }, `[[${m}]]`)));
     }
     if (d.near === null) {
       wrap.append(h('div', { class: 'section-label' }, 'Close in meaning, no link'),
