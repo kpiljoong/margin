@@ -932,6 +932,7 @@ async function closeTab(id) {
   }
   if (tab.kind === 'drawing') { clearTimeout(tab.autosaveTimer); tab.frame?.destroy(); tab.frame = null; tab.deskView = null; tab.boardView = null; }
   if (tab.kind === 'room') { tab.roomView?.destroy(); tab.roomView = null; }
+  if (tab.graphPic) { tab.graphPic.svg.graphStop(); tab.graphPic = null; }
   if (tab.timer) clearInterval(tab.timer);
   const g = tab.group ?? 0;
   const siblings = S.tabs.filter((t) => t.group === g);
@@ -9027,8 +9028,16 @@ function graphView(tab) {
       h('button', { class: `btn small${tab.follow ? ' on' : ''}`, title: 'Put the note you open in the middle (f)', onclick: () => pressBufferKey(tab, 'f') }, tab.follow ? 'Follows the note in view' : 'Stays on this note'),
       center ? h('button', { class: 'btn small', onclick: () => openFile(center) }, 'Open it') : null)));
   if (center) {
-    const pic = h('div', { class: 'margin-graph-box' }, graphPicture(d, { onPick: (p) => graphCenter(tab, p), onOpen: (p) => openFile(p) }));
-    wrap.append(pic, h('div', { class: 'margin-graph-hint' }, d.nodes.length > 1 ? 'Click a note to put it in the middle, double-click to open it. The wheel zooms, a drag moves.' : 'No links to it or from it yet.'));
+    // The picture is kept while the answer is the same (back in view, it goes
+    // on as it was); a new one starts from where the notes were.
+    if (tab.graphPic?.data !== d) {
+      const from = tab.graphPic?.svg.graphPlaces();
+      tab.graphPic?.svg.graphStop();
+      tab.graphPic = { data: d, svg: graphPicture(d, { onPick: (p) => graphCenter(tab, p), onOpen: (p) => openFile(p), from }) };
+    }
+    const pic = h('div', { class: 'margin-graph-box' }, tab.graphPic.svg);
+    requestAnimationFrame(() => tab.graphPic?.svg.graphRun());
+    wrap.append(pic, h('div', { class: 'margin-graph-hint' }, d.nodes.length > 1 ? 'Click a note to put it in the middle, double-click to open it, drag it to move it. The wheel zooms, a drag elsewhere moves the view.' : 'No links to it or from it yet.'));
     if (d.missing?.length) {
       wrap.append(h('div', { class: 'section-label' }, `Links to notes not written yet (${d.missing.length})`));
       for (const m of d.missing) wrap.append(h('div', { class: 'margin-graph-row kb-item', 'data-missing': m, title: `Write [[${m}]]` },

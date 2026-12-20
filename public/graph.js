@@ -1,10 +1,11 @@
 // Graph: a note and the notes around it by their [[links]] (server.js
 // graphAround), laid out by springs (links pull, every note pushes the
-// others away) and drawn as SVG. A click on a note puts it in the middle, a
-// double click opens it; the wheel zooms, a drag moves the view.
+// others away) and drawn as SVG, moving as they settle. A click on a note
+// puts it in the middle, a double click opens it, a drag moves it (the ones
+// joined to it follow); the wheel zooms, a drag elsewhere moves the view.
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const GRAVITY = 0.02;
+const GRAVITY = 0.06;
 
 // A number from a string, the same each time (a note's place to start).
 function hash(s) {
@@ -13,59 +14,94 @@ function hash(s) {
   return (x >>> 0) / 4294967296;
 }
 
-// nodes: [{ path, hop }], edges: [[from, to]] → Map(path → { x, y }), the
-// middle one (hop 0) at 0,0. The same input gives the same picture.
-export function layout(nodes, edges, { steps = 300, len = 70 } = {}) {
+// The springs, step by step, as d3-force does them (Obsidian's graph moves
+// so): every note has a speed that the forces change and friction slows,
+// and the forces fade as the picture settles (alpha), so it glides to rest.
+// nodes [{ path, hop }], edges [[from, to]]; from: where notes were
+// (Map(path → { x, y })) so they go on from there. The middle one stays at
+// 0,0. tick() moves them once; done when they have settled.
+const CHARGE = -260;      // how hard notes push each other away
+const CHARGE_MAX = 420;   // and only within this
+const FRICTION = 0.4;     // of the speed lost each step
+const ALPHA_DECAY = 0.0228; // settled in about 300 steps
+const ALPHA_MIN = 0.004;
+export function simulation(nodes, edges, { len = 60, from = null } = {}) {
   const pts = nodes.map((n) => {
+    const was = from?.get(n.path);
+    const p = { path: n.path, hop: n.hop, x: 0, y: 0, vx: 0, vy: 0, fixed: n.hop === 0 };
+    if (n.hop === 0) return p;
+    if (was) { p.x = was.x; p.y = was.y; return p; }
     const a = hash(n.path) * Math.PI * 2;
-    const r = n.hop === 0 ? 0 : n.hop * len * (0.8 + hash(`${n.path}#r`) * 0.4);
-    return { path: n.path, hop: n.hop, x: r ? Math.cos(a) * r : 0, y: r ? Math.sin(a) * r : 0, dx: 0, dy: 0 };
+    const r = n.hop * len * (0.5 + hash(`${n.path}#r`) * 0.5);
+    p.x = Math.cos(a) * r;
+    p.y = Math.sin(a) * r;
+    return p;
   });
   const at = new Map(pts.map((p, i) => [p.path, i]));
-  const links = edges.map(([a, b]) => [at.get(a), at.get(b)]).filter(([a, b]) => a != null && b != null);
-  const k = len;
-  const far = (k * 3) ** 2;
-  let temp = len;
-  for (let s = 0; s < steps; s++) {
-    for (const p of pts) { p.dx = 0; p.dy = 0; }
+  const links = edges.map(([a, b]) => [at.get(a), at.get(b)]).filter(([a, b]) => a != null && b != null && a !== b);
+  const count = pts.map(() => 0);
+  for (const [a, b] of links) { count[a]++; count[b]++; }
+  // A link to a note with many is weaker (d3's default), so a hub doesn't
+  // pull all of its notes into a knot.
+  const springs = links.map(([a, b]) => ({ a, b, k: 1 / Math.min(count[a], count[b]), bias: count[a] / (count[a] + count[b]) }));
+  let alpha = from ? 0.5 : 1;
+  let target = 0;
+  const far2 = CHARGE_MAX * CHARGE_MAX;
+  function tick() {
+    alpha += (target - alpha) * ALPHA_DECAY;
+    for (const s of springs) {
+      const a = pts[s.a];
+      const b = pts[s.b];
+      let dx = b.x + b.vx - a.x - a.vx;
+      let dy = b.y + b.vy - a.y - a.vy;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1e-6;
+      const l = ((d - len) / d) * alpha * s.k;
+      dx *= l; dy *= l;
+      b.vx -= dx * s.bias; b.vy -= dy * s.bias;
+      a.vx += dx * (1 - s.bias); a.vy += dy * (1 - s.bias);
+    }
     for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
       for (let j = i + 1; j < pts.length; j++) {
-        const a = pts[i];
         const b = pts[j];
-        let dx = a.x - b.x;
-        let dy = a.y - b.y;
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
         let d2 = dx * dx + dy * dy;
-        // Only near ones push: a crowd far off doesn't drive a group away.
-        if (d2 > far) continue;
-        if (d2 < 0.01) { dx = 0.1 * (hash(a.path + b.path) - 0.5); dy = 0.1; d2 = dx * dx + dy * dy; }
-        const f = (k * k) / d2;
-        a.dx += dx * f; a.dy += dy * f;
-        b.dx -= dx * f; b.dy -= dy * f;
+        if (d2 > far2) continue;
+        if (d2 < 1) { dx = hash(a.path + b.path) - 0.5 || 0.1; dy = hash(b.path + a.path) - 0.5 || 0.1; d2 = Math.max(1, dx * dx + dy * dy); }
+        const w = (CHARGE * alpha) / d2;
+        a.vx += dx * w; a.vy += dy * w;
+        b.vx -= dx * w; b.vy -= dy * w;
       }
     }
-    for (const [i, j] of links) {
-      const a = pts[i];
-      const b = pts[j];
-      const dx = a.x - b.x;
-      const dy = a.y - b.y;
-      const d = Math.sqrt(dx * dx + dy * dy) || 0.01;
-      // A link wants its length: it pulls when longer, pushes when shorter.
-      const f = (d - k) / d;
-      a.dx -= dx * f; a.dy -= dy * f;
-      b.dx += dx * f; b.dy += dy * f;
-    }
     for (const p of pts) {
+      if (p.fixed) { p.vx = 0; p.vy = 0; continue; }
       // Drawn toward the middle a little, so the ones apart don't drift off.
-      p.dx -= p.x * GRAVITY; p.dy -= p.y * GRAVITY;
-      if (p.hop === 0) continue;
-      const d = Math.sqrt(p.dx * p.dx + p.dy * p.dy) || 1;
-      const m = Math.min(d, temp);
-      p.x += (p.dx / d) * m;
-      p.y += (p.dy / d) * m;
+      p.vx -= p.x * GRAVITY * alpha;
+      p.vy -= p.y * GRAVITY * alpha;
+      p.vx *= 1 - FRICTION;
+      p.vy *= 1 - FRICTION;
+      p.x += p.vx;
+      p.y += p.vy;
     }
-    temp = Math.max(1, temp * 0.98);
   }
-  return new Map(pts.map((p) => [p.path, { x: p.x, y: p.y }]));
+  return {
+    tick,
+    get done() { return alpha < ALPHA_MIN && target === 0; },
+    // Held where the pointer is (a drag): the others stay awake meanwhile,
+    // and come to rest after it is let go.
+    pin(path, x, y) { const p = pts[at.get(path)]; if (!p) return; p.x = x; p.y = y; p.fixed = true; target = 0.3; alpha = Math.max(alpha, 0.3); },
+    unpin(path) { const p = pts[at.get(path)]; if (p && p.hop !== 0) p.fixed = false; target = 0; },
+    places: () => new Map(pts.map((p) => [p.path, { x: p.x, y: p.y }])),
+  };
+}
+
+// The springs settled at once → Map(path → { x, y }). The same input gives
+// the same picture.
+export function layout(nodes, edges, opts = {}) {
+  const sim = simulation(nodes, edges, opts);
+  for (let i = 0; i < 2000 && !sim.done; i++) sim.tick();
+  return sim.places();
 }
 
 // The box around the points, with room for the names.
@@ -84,10 +120,19 @@ function svg(tag, attrs = {}) {
   return el;
 }
 
-// data: graphAround's answer → the picture (an <svg>). onPick(path): put it
-// in the middle; onOpen(path): open it.
-export function graphPicture(data, { onPick, onOpen }) {
-  const places = layout(data.nodes, data.edges);
+// data: graphAround's answer → the picture (an <svg>), moving as it settles
+// (at once with reduced motion). onPick(path): put it in the middle;
+// onOpen(path): open it; from: where the notes were in the picture before
+// (svg.graphPlaces()), so the ones in both glide to their new places.
+// svg.graphRun() goes on after it was out of view; svg.graphStop() stops it
+// for good.
+export function graphPicture(data, { onPick, onOpen, from = null }) {
+  const center = data.nodes.find((n) => n.hop === 0)?.path;
+  const o = center && from?.get(center);
+  const seed = o ? new Map([...from].map(([p, v]) => [p, { x: v.x - o.x, y: v.y - o.y }])) : null;
+  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const places = layout(data.nodes, data.edges, { from: seed });
+  const sim = simulation(data.nodes, data.edges, { from: seed });
   const box = bounds(places);
   const view = { ...box };
   const root = svg('svg', { class: `margin-graph-svg${data.nodes.length > 40 ? ' crowded' : ''}`, viewBox: `${view.x} ${view.y} ${view.w} ${view.h}`, role: 'img' });
@@ -96,9 +141,10 @@ export function graphPicture(data, { onPick, onOpen }) {
   root.append(lines, dots);
   const next = new Map(data.nodes.map((n) => [n.path, new Set()]));
   const lineEls = [];
+  const start = still ? places : sim.places();
   for (const [a, b] of data.edges) {
-    const p = places.get(a);
-    const q = places.get(b);
+    const p = start.get(a);
+    const q = start.get(b);
     if (!p || !q) continue;
     next.get(a).add(b); next.get(b).add(a);
     const l = svg('line', { x1: p.x, y1: p.y, x2: q.x, y2: q.y, class: 'margin-graph-edge' });
@@ -108,7 +154,7 @@ export function graphPicture(data, { onPick, onOpen }) {
   }
   const nodeEls = new Map();
   for (const n of data.nodes) {
-    const p = places.get(n.path);
+    const p = start.get(n.path);
     // In a crowd, a note joined only to the one it hangs from is named when
     // pointed at or zoomed into.
     const minor = n.hop > 0 && (n.hop === 2 || n.deg <= 1);
@@ -134,6 +180,33 @@ export function graphPicture(data, { onPick, onOpen }) {
   dots.addEventListener('pointerover', (e) => lit(e.target.closest('.margin-graph-node')?.dataset.path || null));
   dots.addEventListener('pointerleave', () => lit(null));
 
+  // Moving: a step of the springs a frame, until settled.
+  const draw = (at) => {
+    for (const [p, g] of nodeEls) { const v = at.get(p); g.setAttribute('transform', `translate(${v.x} ${v.y})`); }
+    for (const l of lineEls) {
+      const p = at.get(l.dataset.a);
+      const q = at.get(l.dataset.b);
+      l.setAttribute('x1', p.x); l.setAttribute('y1', p.y); l.setAttribute('x2', q.x); l.setAttribute('y2', q.y);
+    }
+  };
+  let frame = 0;
+  let stopped = false;
+  const run = () => {
+    if (frame || stopped || still) return;
+    frame = requestAnimationFrame(function step() {
+      frame = 0;
+      if (stopped) return;
+      if (!root.isConnected) return; // not in view: on again with graphRun()
+      sim.tick();
+      draw(sim.places());
+      if (!sim.done) frame = requestAnimationFrame(step);
+    });
+  };
+  run();
+  root.graphRun = run;
+  root.graphPlaces = () => (still ? places : sim.places());
+  root.graphStop = () => { stopped = true; cancelAnimationFrame(frame); frame = 0; sizes.disconnect(); };
+
   // The view: the wheel zooms about the pointer, a drag moves it.
   // Names and lines the same size on the screen however far it is zoomed
   // (--gs: the picture's units to a pixel; CSSOM, as the CSP allows).
@@ -142,9 +215,10 @@ export function graphPicture(data, { onPick, onOpen }) {
     if (!r.width || !r.height) return;
     const s = Math.max(view.w / r.width, view.h / r.height);
     root.style.setProperty('--gs', String(s));
-    root.classList.toggle('near', s < 0.9);
+    // Zoomed in well past the whole picture: every note named.
+    root.classList.toggle('near', (view.w / box.w) < 0.55);
   };
-  const sizes = new ResizeObserver(() => { if (root.isConnected) fitText(); else sizes.disconnect(); });
+  const sizes = new ResizeObserver(() => { if (root.isConnected) fitText(); });
   sizes.observe(root);
   const setView = () => { root.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`); fitText(); };
   const toView = (e) => {
@@ -179,6 +253,13 @@ export function graphPicture(data, { onPick, onOpen }) {
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
     root.classList.add('moving');
+    // A note dragged: held under the pointer, the ones joined to it follow.
+    if (drag.on && !still) {
+      const at = toView(e);
+      sim.pin(drag.on, at.x, at.y);
+      run();
+      return;
+    }
     view.x = drag.vx - dx * drag.s;
     view.y = drag.vy - dy * drag.s;
     setView();
@@ -188,6 +269,7 @@ export function graphPicture(data, { onPick, onOpen }) {
     const d = drag;
     drag = null;
     root.classList.remove('moving');
+    if (d?.on && d.moved) { sim.unpin(d.on); run(); }
     if (!d || d.moved || !d.on) return;
     // One click: to the middle (a little later, so a double click opens).
     clearTimeout(clickTimer);
