@@ -107,3 +107,41 @@ test('the server: the paragraphs it sends, never of a private or ignored note; k
   assert.equal((await judge({ ...body, path: 'hidden.md' })).status, 403);
   assert.equal((await judge({ path: 'today.md', items: [{ text: 1, refs: [] }] })).status, 400);
 });
+
+test('Graph Find links: notes near it by words, by name, by a tag, asked of Claude; never a linked, private or unrelated one; not related, not asked again', { skip: process.platform === 'win32' }, async (t) => {
+  const ws = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'margin-links-test-')));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'margin-links-bin-'));
+  t.after(() => { fs.rmSync(ws, { recursive: true, force: true }); fs.rmSync(bin, { recursive: true, force: true }); });
+  fs.writeFileSync(path.join(bin, 'claude'), FAKE, { mode: 0o755 });
+  const log = path.join(bin, 'log');
+  fs.writeFileSync(path.join(ws, 'plan.md'), '# Plan\n\nWe ship the onboarding tutorial next week, after the Budget is settled for good. #launchprep\n\nSee [[linked]] for the old version of the onboarding tutorial.\n');
+  fs.writeFileSync(path.join(ws, 'Budget.md'), '# Budget\n\nThe money for design work this quarter is small, so the tutorial waits.\n');
+  fs.writeFileSync(path.join(ws, 'linked.md'), 'The onboarding tutorial as it was, long and slow for new people.\n');
+  fs.writeFileSync(path.join(ws, 'other.md'), 'Tasks before the launch day, checked one by one each morning. #launchprep\n');
+  fs.writeFileSync(path.join(ws, 'lunch.md'), 'An unrelated note on lunch, where the plan was tacos and more tacos.\n');
+  fs.writeFileSync(path.join(ws, 'secret.md'), '---\nprivate: true\n---\nThe onboarding tutorial secret plan, ship it next week quietly.\n');
+  const proc = spawn(process.execPath, [path.join(ROOT, 'server.js'), ws, '--port', String(20000 + Math.floor(Math.random() * 20000)), '--no-open', '--agent', path.join(bin, 'claude')], { env: { ...process.env, FAKE_LOG: log }, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(() => proc.kill());
+  let out = '';
+  proc.stdout.on('data', (d) => { out += d; });
+  for (let i = 0; i < 100 && !/\?t=\w+/.test(out); i++) await sleep(100);
+  const m = /http:\/\/127\.0\.0\.1:(\d+)\/\?t=(\w+)/.exec(out);
+  assert.ok(m, `the server started: ${out}`);
+  const post = async (p, body) => {
+    const r = await fetch(`http://127.0.0.1:${m[1]}${p}`, { method: 'POST', headers: { 'x-agent-notes-token': m[2], 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: r.status, ...(await r.json()) };
+  };
+  const r = await post('/api/graph/links', { path: 'plan.md' });
+  assert.equal(r.status, 200, r.error);
+  assert.deepEqual(r.links.map((x) => [x.path, x.rel, x.line]).sort(), [['Budget.md', 'same', 2], ['other.md', 'same', 2]]);
+  assert.equal(r.links.find((x) => x.path === 'Budget.md').via, 'name');
+  assert.equal(r.links.find((x) => x.path === 'Budget.md').why, 'about Budget');
+  assert.ok(r.asked >= 3, `lunch was asked too: ${r.asked}`);
+  const sent = fs.readFileSync(log, 'utf8');
+  assert.ok(!/secret|quietly/.test(sent), 'a private note is never sent');
+  assert.ok(!/long and slow/.test(sent), 'a linked note is not asked about');
+  assert.equal((await post('/api/graph/links/off', { path: 'plan.md', other: 'Budget.md' })).status, 200);
+  const again = await post('/api/graph/links', { path: 'plan.md' });
+  assert.deepEqual(again.links.map((x) => x.path), ['other.md']);
+  assert.equal((await post('/api/graph/links', { path: 'secret.md' })).status, 403);
+});

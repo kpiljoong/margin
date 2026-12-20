@@ -131,8 +131,12 @@ export function graphPicture(data, { onPick, onOpen, from = null }) {
   const o = center && from?.get(center);
   const seed = o ? new Map([...from].map(([p, v]) => [p, { x: v.x - o.x, y: v.y - o.y }])) : null;
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const places = layout(data.nodes, data.edges, { from: seed });
-  const sim = simulation(data.nodes, data.edges, { from: seed });
+  // suggest: [[from, to]] links Claude found that aren't there yet (dashed);
+  // they hold the notes as links do.
+  const suggest = data.suggest || [];
+  const edges = [...data.edges, ...suggest];
+  const places = layout(data.nodes, edges, { from: seed });
+  const sim = simulation(data.nodes, edges, { from: seed });
   const box = bounds(places);
   const view = { ...box };
   const root = svg('svg', { class: `margin-graph-svg${data.nodes.length > 40 ? ' crowded' : ''}`, viewBox: `${view.x} ${view.y} ${view.w} ${view.h}`, role: 'img' });
@@ -142,12 +146,12 @@ export function graphPicture(data, { onPick, onOpen, from = null }) {
   const next = new Map(data.nodes.map((n) => [n.path, new Set()]));
   const lineEls = [];
   const start = still ? places : sim.places();
-  for (const [a, b] of data.edges) {
+  for (const [i, [a, b]] of edges.entries()) {
     const p = start.get(a);
     const q = start.get(b);
     if (!p || !q) continue;
     next.get(a).add(b); next.get(b).add(a);
-    const l = svg('line', { x1: p.x, y1: p.y, x2: q.x, y2: q.y, class: 'margin-graph-edge' });
+    const l = svg('line', { x1: p.x, y1: p.y, x2: q.x, y2: q.y, class: `margin-graph-edge${i >= data.edges.length ? ' suggest' : ''}` });
     l.dataset.a = a; l.dataset.b = b;
     lineEls.push(l);
     lines.append(l);
@@ -158,11 +162,11 @@ export function graphPicture(data, { onPick, onOpen, from = null }) {
     // In a crowd, a note joined only to the one it hangs from is named when
     // pointed at or zoomed into.
     const minor = n.hop > 0 && (n.hop === 2 || n.deg <= 1);
-    const g = svg('g', { class: `margin-graph-node hop${n.hop}${minor ? ' minor' : ''}`, transform: `translate(${p.x} ${p.y})` });
+    const g = svg('g', { class: `margin-graph-node hop${n.hop}${minor ? ' minor' : ''}${n.why != null ? ' suggest' : ''}`, transform: `translate(${p.x} ${p.y})` });
     g.dataset.path = n.path;
     const r = n.hop === 0 ? 10 : radius(n.deg);
     const title = svg('title');
-    title.textContent = `${n.path}\n${n.deg} link${n.deg === 1 ? '' : 's'}`;
+    title.textContent = `${n.path}\n${n.why != null ? `Not linked yet: ${n.why}` : `${n.deg} link${n.deg === 1 ? '' : 's'}`}`;
     const label = svg('text', { 'text-anchor': 'middle', 'dominant-baseline': 'hanging' });
     label.style.setProperty('--r', String(r));
     label.textContent = n.name.length > 28 ? `${n.name.slice(0, 27)}\u2026` : n.name;

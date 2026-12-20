@@ -7,7 +7,7 @@ import { layout, bounds } from '../public/graph.js';
 
 const require = createRequire(import.meta.url);
 const { parseOntology, buildGraph, DEFAULT_ONTOLOGY } = require('../lib/ontology.js');
-const { linkMap, around, orphans, nearUnlinked } = require('../lib/linkgraph.js');
+const { linkMap, around, orphans, nearUnlinked, linkCandidates, pairKey } = require('../lib/linkgraph.js');
 
 const notes = [
   { path: 'a.md', text: 'See [[b]] and [[c]], also [[Ghost]] and ![[pic.png]] and [[a]].', mtime: 1 },
@@ -86,4 +86,28 @@ test('markdown links to notes count too: from the folder, from the top, by name;
   assert.deepEqual([...lm.out.get('p/one.md')].sort(), ['p/two.md', 'q/Three Notes.md', 'q/four note.md']);
   assert.deepEqual([...lm.out.get('p/two.md')], ['q/Three Notes.md']);
   assert.deepEqual([...lm.missing.get('p/one.md')], ['nope.md']);
+});
+
+test('linkCandidates: one paragraph per note, never one linked or said not related, by turns from each way found', () => {
+  const lm = linkMap(graph());
+  const found = [
+    { path: 'c.md', line: 0, at: 0, via: 'alike', score: 3 }, // linked already
+    { path: 'lone.md', line: 4, at: 1, via: 'words', score: 2 },
+    { path: 'lone.md', line: 0, at: 0, via: 'alike', score: 2 }, // alike wins
+    { path: 'e.md', line: 0, at: 2, via: 'tag', score: 1 },
+    { path: 'old-lone.md', line: 0, at: 0, via: 'name', score: 5 },
+    { path: 'sub/d.md', line: 0, at: 0, via: 'alike', score: 9 }, // said not related
+    { path: 'a.md', line: 0, at: 0, via: 'alike', score: 9 }, // itself
+    { path: 'gone.md', line: 0, at: 0, via: 'alike', score: 9 }, // not a note
+  ];
+  assert.deepEqual(linkCandidates(lm, 'a.md', found, { off: new Set([pairKey('sub/d.md', 'a.md')]) }), [
+    { at: 0, refs: [{ path: 'lone.md', line: 0, via: 'alike' }, { path: 'old-lone.md', line: 0, via: 'name' }] },
+    { at: 2, refs: [{ path: 'e.md', line: 0, via: 'tag' }] },
+  ]);
+  const many = Array.from({ length: 6 }, (_, i) => ({ path: ['lone.md', 'old-lone.md', 'e.md', 'sub/d.md', 'c.md', 'b.md'][i], line: i, at: 0, via: i < 3 ? 'alike' : 'words', score: 1 }));
+  const r = linkCandidates(lm, 'c.md', many, { max: 3 });
+  assert.equal(r.length, 1);
+  assert.equal(r[0].refs.length, 3);
+  assert.deepEqual(r[0].refs.map((x) => x.via).sort(), ['alike', 'alike', 'words']);
+  assert.deepEqual(linkCandidates(lm, 'nope.md', found), []);
 });

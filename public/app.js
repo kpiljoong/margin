@@ -8606,7 +8606,7 @@ const BUFFER_KEYS = {
   messages: [],
   memory: [],
   lonely: [],
-  graph: [['d', 'Links of links: show / hide'], ['f', 'Follow the note in view: on / off'], ['c', 'Copy a [[link]] to it'], ['m', 'Put it in the middle']],
+  graph: [['d', 'Links of links: show / hide'], ['f', 'Follow the note in view: on / off'], ['c', 'Copy a [[link]] to it'], ['m', 'Put it in the middle'], ['l', 'Find links for it with Claude']],
   history: [['R', 'Restore this version…']],
   gitdiff: [],
   dired: [['^', 'Up a folder'], ['e', 'Edit the names as text (wdired)'], ['R', 'Rename this one (edit, its name picked)'], ['y', 'Plan: take the change'], ['n', 'Plan: leave the change'], ['A', 'Plan: take all'], ['a', 'Plan: apply what is taken']],
@@ -9005,8 +9005,7 @@ function openGraph(path) {
 }
 // A note opened from the graph: in the pane beside it (the note's).
 function graphOpen(tab, path) {
-  if (S.groups.length > 1) openFile(path, { side: true, beside: tab.group });
-  else openFile(path);
+  return S.groups.length > 1 ? openFile(path, { side: true, beside: tab.group }) : openFile(path);
 }
 async function loadGraph(tab) {
   const seq = (tab.seq || 0) + 1;
@@ -9051,7 +9050,84 @@ function graphOwnKeys(e, tab, { cur }) {
   if (e.key === 'f') { tab.follow = !tab.follow; toast(tab.follow ? 'The graph follows the note in view' : 'The graph stays on this note'); redrawSpecial('graph'); if (tab.follow) graphFollow(fileTab()?.path || ''); return true; }
   if (e.key === 'c' && cur?.dataset.path) { copyGraphLink(cur.dataset.path); return true; }
   if (e.key === 'm' && cur?.dataset.path) { graphCenter(tab, cur.dataset.path); return true; }
+  if (e.key === 'l' && tab.data?.center) { findGraphLinks(tab); return true; }
   return false;
+}
+// Find links (Claude): notes that may belong linked to the one in the
+// middle, each with how it relates and why; Link it puts [[it]] at the end
+// of the paragraph it is near (in the note's pane, ⌘Z takes it back), Not
+// related stops asking about the two. tab.links: { center, state, list,
+// asked, error } — for that center only.
+const LINK_REL_LABEL = { same: 'About the same', answers: 'Answers it', against: 'Goes against it', adds: 'Adds to it' };
+async function findGraphLinks(tab) {
+  const center = tab.data?.center;
+  if (!center || tab.links?.state === 'reading') return;
+  tab.links = { center, state: 'reading', list: [] };
+  redrawSpecial('graph');
+  try {
+    const r = await api('POST', '/api/graph/links', { path: center });
+    if (tab.links?.center === center) tab.links = { center, state: 'done', list: r.links, asked: r.asked };
+  } catch (e) {
+    if (tab.links?.center === center) tab.links = { center, state: 'error', list: [], error: e.message };
+  }
+  redrawSpecial('graph');
+}
+// The graph's answer with the links found: their notes joined to the middle
+// (dashed), one not around it yet put next to it. Kept while both are the same.
+function graphWithLinks(tab, d) {
+  const list = tab.links?.center === d.center ? tab.links.list : [];
+  if (!list.length) return d;
+  if (tab.graphMerged?.d === d && tab.graphMerged.list === list) return tab.graphMerged.out;
+  const why = new Map(list.map((x) => [x.path, x.why || LINK_REL_LABEL[x.rel]]));
+  const had = new Set(d.nodes.map((n) => n.path));
+  const nodes = [...d.nodes.map((n) => (why.has(n.path) ? { ...n, why: why.get(n.path) } : n)),
+    ...list.filter((x) => !had.has(x.path)).map((x) => ({ path: x.path, hop: 1, deg: 0, name: x.name, why: why.get(x.path) }))];
+  const out = { ...d, nodes, suggest: [...why.keys()].map((p) => [d.center, p]) };
+  tab.graphMerged = { d, list, out };
+  return out;
+}
+async function graphLinkIt(tab, x) {
+  const center = tab.links?.center;
+  if (!center) return;
+  let note = S.tabs.find((t) => t.kind === 'file' && t.path === center);
+  if (!note) { await graphOpen(tab, center); note = S.tabs.find((t) => t.kind === 'file' && t.path === center); }
+  if (!note?.editor) { toast('Open the note first.', 'error'); return; }
+  recallMod ||= await import('./recall.js');
+  const ed = note.editor;
+  const v = ed.value;
+  const p = recallMod.parasOf(v).find((q) => q.line === x.line && recallMod.excerptOf(q.text) === x.excerpt);
+  if (!p) { toast('That paragraph changed: find links again.'); return; }
+  const lines = v.split('\n');
+  const end = lines.slice(0, p.last + 1).join('\n').length;
+  const add = recallMod.withLink(lines[p.last], x.name).slice(lines[p.last].replace(/\s+$/, '').length);
+  const trail = lines[p.last].length - lines[p.last].replace(/\s+$/, '').length;
+  const at = end - trail;
+  const move = (i) => (i >= at ? i + add.length : i);
+  ed.replace(at, at, add, move(ed.selectionStart), move(ed.selectionEnd));
+  drawNotes(note);
+  tab.links = { ...tab.links, list: tab.links.list.filter((y) => y !== x), handled: (tab.links.handled || 0) + 1 };
+  toast(`Linked [[${x.name}]] at the end of its paragraph`);
+  redrawSpecial('graph');
+}
+async function graphNotRelated(tab, x) {
+  try { await api('POST', '/api/graph/links/off', { path: tab.links.center, other: x.path }); } catch (e) { toast(e.message, 'error'); return; }
+  tab.links = { ...tab.links, list: tab.links.list.filter((y) => y !== x), handled: (tab.links.handled || 0) + 1 };
+  redrawSpecial('graph');
+}
+function graphLinksView(tab, center) {
+  const L = tab.links?.center === center ? tab.links : null;
+  if (!L) return null;
+  const box = h('div', { class: 'margin-graph-links' });
+  if (L.state === 'reading') box.append(h('div', { class: 'margin-graph-hint' }, h('span', { class: 'margin-dots' }, h('i'), h('i'), h('i')), ' Claude is reading the notes near it\u2026'));
+  else if (L.state === 'error') box.append(h('div', { class: 'margin-graph-hint' }, L.error));
+  else if (!L.list.length) box.append(h('div', { class: 'margin-graph-hint' }, L.handled ? 'That\u2019s all of them.' : L.asked ? `Claude read ${L.asked} note${L.asked === 1 ? '' : 's'} near it: none to link.` : 'No notes near it to ask about.'));
+  for (const x of L.list) box.append(h('div', { class: 'margin-graph-link kb-item', 'data-path': x.path, title: x.path },
+    h('span', { class: 'margin-graph-name', onclick: () => graphOpen(tab, x.path) }, x.name),
+    h('span', { class: `margin-graph-rel r-${x.rel}` }, LINK_REL_LABEL[x.rel]),
+    h('span', { class: 'margin-graph-why', title: x.why }, x.why),
+    h('button', { class: 'btn small', title: `Adds [[${x.name}]] at the end of the paragraph \u201c${x.excerpt}\u201d`, onclick: () => graphLinkIt(tab, x) }, 'Link it'),
+    h('button', { class: 'btn small', title: 'Not asked about again', onclick: () => graphNotRelated(tab, x) }, 'Not related')));
+  return box;
 }
 function graphView(tab) {
   const wrap = h('div', { class: 'review buffer-list margin-graph' });
@@ -9066,14 +9142,16 @@ function graphView(tab) {
       h('span', {}, center ? `${d.nodes.length - 1} note${d.nodes.length === 2 ? '' : 's'} around it${d.hidden ? `, ${d.hidden} more not shown` : ''}` : 'Open a note to see the notes around it.'),
       center ? h('button', { class: `btn small${tab.depth === 2 ? ' on' : ''}`, title: 'Show the notes linked to the ones it links to (d)', onclick: () => { tab.depth = tab.depth === 1 ? 2 : 1; loadGraph(tab); } }, `Links of links: ${tab.depth === 2 ? 'on' : 'off'}`) : null,
       h('button', { class: `btn small${tab.follow ? ' on' : ''}`, title: 'On: the note you open goes in the middle. Off: it stays on this one (f)', onclick: () => pressBufferKey(tab, 'f') }, `Follow: ${tab.follow ? 'on' : 'off'}`),
-      center ? h('button', { class: 'btn small', onclick: () => graphOpen(tab, center) }, 'Open it') : null)));
+      center ? h('button', { class: 'btn small', onclick: () => graphOpen(tab, center) }, 'Open it') : null,
+      center ? h('button', { class: 'btn small', title: 'Claude reads the paragraphs of this note that other notes are near (found here: by meaning with the local model on, else by words; by name; by a tag), one of each of those, and says which belong linked and why. Never a private note. (l)', onclick: () => findGraphLinks(tab) }, 'Find links') : null)));
   if (center) {
     // The picture is kept while the answer is the same (back in view, it goes
     // on as it was); a new one starts from where the notes were.
-    if (tab.graphPic?.data !== d) {
+    const pd = graphWithLinks(tab, d);
+    if (tab.graphPic?.data !== pd) {
       const from = tab.graphPic?.svg.graphPlaces();
       tab.graphPic?.svg.graphStop();
-      tab.graphPic = { data: d, svg: graphPicture(d, { onPick: (p) => graphCenter(tab, p), onOpen: (p) => graphOpen(tab, p), from }) };
+      tab.graphPic = { data: pd, svg: graphPicture(pd, { onPick: (p) => graphCenter(tab, p), onOpen: (p) => graphOpen(tab, p), from }) };
     }
     const pic = h('div', { class: 'margin-graph-box', title: '' }, tab.graphPic.svg);
     requestAnimationFrame(() => tab.graphPic?.svg.graphRun());
@@ -9083,10 +9161,13 @@ function graphView(tab) {
     // notes with no link at all (a list of their own).
     const chips = h('div', { class: 'margin-graph-chips' });
     for (const m of d.missing || []) chips.append(h('button', { class: 'margin-graph-chip missing kb-item', 'data-missing': m, title: `Not written yet: write [[${m}]]`, onclick: () => graphWrite(tab, m) }, `+ ${basename(m)}`));
-    for (const n of d.near || []) chips.append(h('span', { class: 'margin-graph-chip near kb-item', 'data-path': n.path, title: `${n.path}\nAlike in ${n.hits} paragraph${n.hits === 1 ? '' : 's'}, no link: click to open it` },
+    const found = new Set((tab.links?.center === center ? tab.links.list : []).map((x) => x.path));
+    for (const n of (d.near || []).filter((x) => !found.has(x.path))) chips.append(h('span', { class: 'margin-graph-chip near kb-item', 'data-path': n.path, title: `${n.path}\nAlike in ${n.hits} paragraph${n.hits === 1 ? '' : 's'}, no link: click to open it` },
       h('span', { class: 'margin-graph-chip-name', onclick: () => graphOpen(tab, n.path) }, `\u2248 ${n.name}`),
       h('button', { class: 'margin-graph-chip-act', title: `Copy [[${stem(n.path)}]] to paste where it belongs`, onclick: () => copyGraphLink(n.path) }, '[[ ]]')));
     if (chips.childElementCount) wrap.append(chips);
+    const links = graphLinksView(tab, center);
+    if (links) wrap.append(links);
     const foot = h('div', { class: 'margin-graph-foot' },
       h('span', {}, d.nodes.length > 1 ? `Click: open${tab.follow ? ' (it comes to the middle)' : ''}. ${isMac ? '\u2325' : 'Alt+'}click: to the middle only. Drag: move it.` : 'No links to it or from it yet.'));
     if (d.near === null) foot.append(h('span', { title: 'With \u201cThe margin understands\u201d on (Settings), notes about the same thing that no link joins show here, marked \u2248.' }, 'Notes alike: off'));

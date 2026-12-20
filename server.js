@@ -597,6 +597,106 @@ async function graphAround(rel, depth, all = false) {
   return res;
 }
 
+// Graph's Find links: notes that may belong linked to this one, found
+// here (lib/linkgraph.js linkCandidates: by the local model when it is on,
+// by name, by words, by a tag few notes share), then asked of Claude as the
+// margin's Related are (judgedFor): what each says that matters, or that it
+// isn't related. Sent: the note's paragraphs that have notes near them, and
+// one paragraph of each of those (never of a private or ignored note).
+// → { links: [{ path, name, rel, why, via, line, excerpt }], asked }.
+const LINKS_OFF_FILE = path.join(DATA_DIR, 'links-off.json');
+const LINK_REL = ['same', 'answers', 'against', 'adds'];
+const linksOff = () => new Set(readJson(LINKS_OFF_FILE, []));
+async function graphLinks(b) {
+  const sending = await recallSending(b, 'Finding links with Claude');
+  const rel = relOf(workspacePath(b.path));
+  const w = wikiState();
+  w.links ||= linkgraph.linkMap(w.graph);
+  if (!w.links.out.has(rel)) throw httpError(400, 'This note is not in the graph.');
+  const c = cachedText(rel);
+  const paras = c ? recallEsm.parasOf(c.text).filter((p) => recallEsm.paraWorthy(p.text)).slice(0, 24) : [];
+  if (!paras.length) return { links: [], asked: 0 };
+  const items = linkgraph.linkCandidates(w.links, rel, await linkFinds(rel, paras, w), { off: linksOff() });
+  const lang = textLang(paras.map((p) => p.text)) || 'en';
+  const got = await judgedFor(items.map((it) => ({ text: paras[it.at].text, refs: it.refs })), lang, { ...sending, refText: sending.read });
+  const links = items.flatMap((it, i) => it.refs.map((r, j) => ({ r, v: got[i][j], p: paras[it.at] })))
+    .filter((x) => x.v && LINK_REL.includes(x.v.rel))
+    .map(({ r, v, p }) => ({ path: r.path, name: w.graph.nodes.get(r.path)?.name || path.posix.basename(r.path).replace(/\.[^.]+$/, ''), rel: v.rel, why: v.why, via: r.via, line: p.line, excerpt: recallEsm.excerptOf(p.text) }))
+    .sort((x, y) => LINK_REL.indexOf(x.rel) - LINK_REL.indexOf(y.rel));
+  return { links, asked: items.reduce((n, it) => n + it.refs.length, 0) };
+}
+// The paragraphs of other notes near this one's, each way (linkCandidates'
+// found). The note's own text with its links taken out, for names.
+async function linkFinds(rel, paras, w) {
+  const found = [];
+  const parasOfNote = new Map();
+  const notePara = (f) => {
+    if (!parasOfNote.has(f)) { const t = cachedText(f); parasOfNote.set(f, t ? recallEsm.parasOf(t.text).filter((p) => recallEsm.paraWorthy(p.text)) : []); }
+    return parasOfNote.get(f);
+  };
+  const paraAt = (f, line) => notePara(f).find((p) => p.line <= line && line <= p.last);
+  const nameRe = (n) => new RegExp(`(^|[^\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu');
+  const plain = (t) => t.replace(/\[\[[^\]]*\]\]/g, ' ').replace(/\[[^\]\n]*\]\([^)\n]*\)/g, ' ');
+  const named = (n) => n.length >= 3 && !/^[\d\s._-]+$/.test(n);
+  if (embed.status().state === 'ready') {
+    const r = await embed.near(rel, paras.map((p) => p.text.slice(0, 2000)));
+    (r?.results || []).forEach((hits, at) => { for (const x of hits || []) if (x.z >= 1.5) found.push({ path: x.path, line: x.line, at, via: 'alike', score: x.z }); });
+  } else {
+    paras.slice(0, 6).forEach((p, at) => {
+      vaultLines(p.text, { skip: new Set([rel]), k: 3 }).forEach((x, i) => {
+        const q = paraAt(x.path, x.line);
+        if (q) found.push({ path: x.path, line: q.line, at, via: 'words', score: 3 - i });
+      });
+    });
+  }
+  // It names them: a note's name in its paragraphs, not as a link.
+  const texts = paras.map((p) => plain(p.text));
+  const lowText = texts.join('\n').toLowerCase();
+  for (const n of w.graph.nodes.values()) {
+    if (n.path === rel || !named(n.name) || !lowText.includes(n.name.toLowerCase())) continue;
+    const re = nameRe(n.name);
+    const at = texts.findIndex((t) => re.test(t));
+    const first = at >= 0 ? notePara(n.path)[0] : null;
+    if (first) found.push({ path: n.path, line: first.line, at, via: 'name', score: n.name.length });
+  }
+  // They name it.
+  const me = w.graph.nodes.get(rel)?.name || '';
+  if (named(me)) {
+    const re = nameRe(me);
+    let k = 0;
+    for (const f of w.graph.nodes.keys()) {
+      if (f === rel || k >= 10) continue;
+      const t = cachedText(f);
+      if (!t || !t.lower.includes(me.toLowerCase())) continue;
+      const q = notePara(f).find((p) => re.test(plain(p.text)));
+      if (q) { found.push({ path: f, line: q.line, at: 0, via: 'name', score: me.length }); k++; }
+    }
+  }
+  // A tag it shares with a few notes (2 to 20).
+  if (!w.tagNotes) {
+    w.tagNotes = new Map();
+    for (const f of w.graph.nodes.keys()) {
+      const t = cachedText(f);
+      if (t) for (const tag of noteTags(t.text)) { const k = tag.toLowerCase(); if (!w.tagNotes.has(k)) w.tagNotes.set(k, []); w.tagNotes.get(k).push(f); }
+    }
+  }
+  const own = cachedText(rel);
+  for (const tag of own ? noteTags(own.text) : []) {
+    const all = w.tagNotes.get(tag.toLowerCase()) || [];
+    if (all.length < 2 || all.length > 20) continue;
+    for (const f of all) { const first = f !== rel && notePara(f)[0]; if (first) found.push({ path: f, line: first.line, at: 0, via: 'tag', score: 1 / all.length }); }
+  }
+  return found.filter((f) => !privateRel(f.path));
+}
+// Not related (Graph's Find links): not asked about again, either way.
+function graphLinksOff({ path: a, other: b }) {
+  if (typeof a !== 'string' || typeof b !== 'string') throw httpError(400, 'path, other');
+  const off = [...linksOff(), linkgraph.pairKey(relOf(workspacePath(a)), relOf(workspacePath(b)))];
+  ensureDataDir();
+  writeFileAtomic(LINKS_OFF_FILE, JSON.stringify([...new Set(off)].slice(-5000)));
+  return { ok: true };
+}
+
 // What a wiki task shares: the ontology, the wiki, and the note in view —
 // and, for a task on the wiki itself (a question, a page, a fix), the notes
 // the wiki cites (the sources it was read from). Reading a note in needs
@@ -726,8 +826,14 @@ async function recallJudge(b) {
   if (typeof rel !== 'string' || !Array.isArray(items) || items.length > 8
     || !items.every((it) => it && typeof it.text === 'string' && it.text.length <= 20000 && validRefs(it.refs, 3))) throw httpError(400, 'path, items: [{ text, refs: [{ path, line }] }]');
   const { agent, env, read: refText } = await recallSending(b, 'Reading the margin with Claude');
-  judgedCache ||= new Map(Object.entries(readJson(JUDGED_FILE, {})));
   const want = lang === 'ko' || lang === 'en' ? lang : textLang(items.map((it) => it.text)) || 'en';
+  return { results: await judgedFor(items, want, { agent, env, refText }) };
+}
+// items: [{ text, refs: [{ path, line }] }] → for each ref, { rel, why } or
+// null (one that may not be sent, or no answer): asked of Claude (judge.js)
+// only what wasn't asked before, the answers kept by what was sent.
+async function judgedFor(items, want, { agent, env, refText }) {
+  judgedCache ||= new Map(Object.entries(readJson(JUDGED_FILE, {})));
   const asked = items.map((it) => {
     const refs = it.refs.map(refText);
     const sent = refs.filter(Boolean);
@@ -745,13 +851,11 @@ async function recallJudge(b) {
     writeFileAtomic(JUDGED_FILE, JSON.stringify(Object.fromEntries(judgedCache)));
     todo.forEach((a, i) => { a.got = r.verdicts[i]; });
   }
-  return {
-    results: asked.map((a) => {
-      const got = a.got || judgedCache.get(a.key) || [];
-      let k = 0;
-      return a.refs.map((x) => (x ? got[k++] || null : null));
-    }),
-  };
+  return asked.map((a) => {
+    const got = a.got || judgedCache.get(a.key) || [];
+    let k = 0;
+    return a.refs.map((x) => (x ? got[k++] || null : null));
+  });
 }
 
 // The margin thinks along (Settings; lib/think.js): a paragraph of the note
@@ -3598,6 +3702,8 @@ async function routeApi(method, url, body) {
   if (method === 'GET' && p === '/api/tasks') return listTasks();
   if (method === 'GET' && p === '/api/wiki') return wikiInfo();
   if (method === 'POST' && p === '/api/wiki/init') return wikiInit();
+  if (method === 'POST' && p === '/api/graph/links') return graphLinks(body || {});
+  if (method === 'POST' && p === '/api/graph/links/off') return graphLinksOff(body || {});
   if (method === 'GET' && p === '/api/graph') return graphAround(url.searchParams.get('path'), Number(url.searchParams.get('depth')), url.searchParams.get('orphans') === 'all');
   if (method === 'GET' && p === '/api/recall') return recallLines(url.searchParams.get('sig') || '');
   if (method === 'POST' && p === '/api/recall/known') return addKnown(body || {});
