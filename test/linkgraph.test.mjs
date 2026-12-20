@@ -74,3 +74,16 @@ test('layout: the middle at 0,0, the same each time, apart from each other', () 
   assert.ok(b.w > 20 && b.h > 20);
   assert.deepEqual(bounds(new Map()), { x: -100, y: -100, w: 200, h: 200 });
 });
+
+test('markdown links to notes count too: from the folder, from the top, by name; not a picture or a web page', () => {
+  const md = [
+    { path: 'p/one.md', text: 'See [two](two.md), [three](../q/Three%20Notes.md#part), [top](<q/four note.md>), [web](https://x.org/a.md), ![pic](p.png), [gone](nope.md).' },
+    { path: 'p/two.md', text: 'By name: [x](elsewhere/Three%20Notes.md)' },
+    { path: 'q/Three Notes.md', text: '' },
+    { path: 'q/four note.md', text: '' },
+  ];
+  const lm = linkMap(buildGraph(md, parseOntology(DEFAULT_ONTOLOGY)));
+  assert.deepEqual([...lm.out.get('p/one.md')].sort(), ['p/two.md', 'q/Three Notes.md', 'q/four note.md']);
+  assert.deepEqual([...lm.out.get('p/two.md')], ['q/Three Notes.md']);
+  assert.deepEqual([...lm.missing.get('p/one.md')], ['nope.md']);
+});

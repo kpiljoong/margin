@@ -2,7 +2,7 @@ import { renderMarkdown, outline, slug } from './markdown.js';
 import { glide, hold, enter } from './motion.js';
 import { parseXywh, cropParts } from './regions.js';
 import { store } from './store.js';
-import { linkAt } from './links.js';
+import { linkAt, mdNoteNames } from './links.js';
 import { PreviewFind, findRanges } from './previewfind.js';
 import { anchorOf, sourceRange, previewPieces, inOrder, forAgent, forAgentAll, sentOf, sinceSent, wordDiff as sinceDiff } from './comment-list.js';
 import { openLeader, linkHints, pickHint } from './leader.js';
@@ -1206,14 +1206,27 @@ async function loadBacklinks(path) {
   const linkRe = new RegExp(`\\[\\[${escRe(name)}(\\||\\]|#)`, 'i');
   const mentionRe = new RegExp(`(^|[^\\p{L}\\p{N}\\[])(${escRe(name)})(?![\\p{L}\\p{N}\\]])`, 'iu');
   try {
-    const [linked, plain] = await Promise.all([
+    // [text](…/Name.md) too: by its name as written, or with %20 for a space.
+    const mdQs = [...new Set([`${name}.md`, `${name.replace(/ /g, '%20')}.md`])];
+    const [linked, plain, ...md] = await Promise.all([
       api('GET', `/api/search?q=${encodeURIComponent(`[[${name}`)}`),
       name.length >= 3 ? api('GET', `/api/search?q=${encodeURIComponent(name)}`) : { results: [] },
+      ...mdQs.map((q) => api('GET', `/api/search?q=${encodeURIComponent(q)}`)),
     ]);
-    S.backlinks = linked.results.filter((x) => x.path !== path && !isTemplate(x.path) && x.matches.some((m) => linkRe.test(m.text)));
+    const lname = name.toLowerCase();
+    const mdHit = (t) => mdNoteNames(t).some((n) => n.toLowerCase() === lname);
+    const byPath = new Map();
+    for (const x of linked.results) if (x.matches.some((m) => linkRe.test(m.text))) byPath.set(x.path, { path: x.path, matches: x.matches.filter((m) => linkRe.test(m.text) || mdHit(m.text)) });
+    for (const x of md.flatMap((r) => r.results)) {
+      const ms = x.matches.filter((m) => mdHit(m.text));
+      if (!ms.length) continue;
+      const had = byPath.get(x.path);
+      if (had) { for (const m of ms) if (!had.matches.some((y) => y.line === m.line)) had.matches.push(m); had.matches.sort((a, b) => a.line - b.line); } else byPath.set(x.path, { path: x.path, matches: ms });
+    }
+    S.backlinks = [...byPath.values()].filter((x) => x.path !== path && !isTemplate(x.path));
     S.mentions = plain.results
       .filter((x) => x.path !== path && isNote(x.path) && !isTemplate(x.path))
-      .map((x) => ({ path: x.path, matches: x.matches.filter((m) => mentionRe.test(m.text.replace(/\[\[[^\]]*\]\]/g, ''))) }))
+      .map((x) => ({ path: x.path, matches: x.matches.filter((m) => mentionRe.test(m.text.replace(/\[\[[^\]]*\]\]/g, '').replace(/\[[^\]\n]*\]\([^)\n]*\)/g, ''))) }))
       .filter((x) => x.matches.length)
       .slice(0, 20);
   } catch { S.backlinks = []; S.mentions = []; }
