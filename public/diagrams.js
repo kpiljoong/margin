@@ -18,9 +18,26 @@ let themeKey = '';
 let queue = Promise.resolve();
 let seq = 0;
 
-// The renderer frame, made on first use. Resolves once Mermaid has loaded.
+// The renderer frame, made when a diagram isn't drawn yet (none kept from
+// before). Resolves once Mermaid has loaded. With nothing to draw for a
+// while it goes, and with it its process and Mermaid's memory (some 150 MB):
+// the pictures are kept, it is made again for a new one.
+const FRAME_IDLE_MS = 45000;
 let frame = null;
+let frameIdle = 0;
+function dropFrame() {
+  const f = frame;
+  if (!f || f.pending.size) return;
+  frame = null;
+  window.removeEventListener('message', f.listener);
+  f.el.remove();
+}
+function frameRest() {
+  clearTimeout(frameIdle);
+  if (frame && !frame.pending.size) frameIdle = setTimeout(dropFrame, FRAME_IDLE_MS);
+}
 function renderer() {
+  clearTimeout(frameIdle);
   if (frame) return frame.ready;
   const el = document.createElement('iframe');
   el.className = 'mermaid-frame';
@@ -40,6 +57,7 @@ function renderer() {
       const p = f.pending.get(m.id);
       if (p) { f.pending.delete(m.id); p(m); }
     };
+    f.listener = listener;
     window.addEventListener('message', listener);
   });
   document.body.append(el);
@@ -49,8 +67,9 @@ function renderer() {
 function renderInFrame(source, config) {
   const id = ++seq;
   return new Promise((resolve) => {
-    const timer = setTimeout(() => { frame?.pending.delete(id); resolve({ error: 'The diagram took too long to draw' }); }, 20000);
-    frame.pending.set(id, (m) => { clearTimeout(timer); resolve(m); });
+    const f = frame;
+    const timer = setTimeout(() => { f.pending.delete(id); resolve({ error: 'The diagram took too long to draw' }); frameRest(); }, 20000);
+    f.pending.set(id, (m) => { clearTimeout(timer); resolve(m); frameRest(); });
     frame.el.contentWindow.postMessage({ type: 'render', id, source, config }, '*');
   });
 }
@@ -90,6 +109,7 @@ function currentTheme() {
 }
 
 async function renderOne(source, config) {
+  await renderer(); // (made again if it went meanwhile)
   const r = await renderInFrame(source, config);
   if (r.svg) return { url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(r.svg)}`, nodes: Array.isArray(r.nodes) ? r.nodes : [], edges: Array.isArray(r.edges) ? r.edges : [], groups: Array.isArray(r.groups) ? r.groups : [] };
   return { error: String(r.error || '').split('\n').filter(Boolean).slice(0, 3).join('\n') || 'Invalid diagram' };
@@ -238,9 +258,7 @@ function drawDiagrams(container) {
   const key = themeKey;
   const ordered = todo.length > 1 ? byDistance(todo) : todo;
   const job = queue.then(async () => {
-    // Drawn in an earlier session? (Mermaid loads meanwhile, in case not.)
-    const loading = renderer();
-    loading.catch(() => {}); // reported below, if it is needed
+    // Drawn in an earlier session? Mermaid is loaded only for the ones that weren't.
     const kept = await diskGet(ordered.map(({ source }) => key + '\n' + source));
     const left = [];
     ordered.forEach((t, n) => {
@@ -252,7 +270,7 @@ function drawDiagrams(container) {
       shown[t.i] = result.url;
     });
     if (!left.length) return;
-    await loading;
+    await renderer();
     const config = mermaidConfig(theme.vars);
     for (const { pre, source, raw, i } of left) {
       const ck = key + '\n' + source;
@@ -267,6 +285,7 @@ function drawDiagrams(container) {
       show(pre, result, raw);
       if (result.url) shown[i] = result.url;
     }
+    frameRest();
   }).catch((err) => {
     for (const { pre } of todo) {
       pre.classList.remove('diagram-pending');

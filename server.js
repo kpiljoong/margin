@@ -4046,16 +4046,21 @@ pageServer.listen(0, '127.0.0.1', () => {
 });
 const pageUrl = (rel) => (pagePort ? `http://127.0.0.1:${pagePort}/k/${PAGE_KEY}/${rel.split('/').map(encodeURIComponent).join('/')}` : '');
 
-// Try the next port when one is taken. Each attempt's handlers are removed
-// when it fails, so only the port actually bound is announced.
-function listen(port, attempts = 10) {
+// Try the next port when one is taken, or one the system keeps for itself
+// (Windows reserves ranges for Hyper-V and WSL: EACCES there); after those,
+// any port the system gives. Each attempt's handlers are removed when it
+// fails, so only the port actually bound is announced.
+const PORT_TRIES = 40;
+function listen(want, attempts = PORT_TRIES) {
   const onError = (err) => {
     server.off('listening', onListening);
-    if (err.code === 'EADDRINUSE' && attempts > 1) listen(port + 1, attempts - 1);
+    const next = ['EADDRINUSE', 'EACCES'].includes(err.code) && want !== 0;
+    if (next) listen(attempts > 1 ? want + 1 : 0, attempts - 1);
     else { console.error(err.message); process.exit(1); }
   };
   const onListening = () => {
     server.off('error', onError);
+    const port = server.address().port;
     allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
     const url = `http://127.0.0.1:${port}/?t=${TOKEN}`;
     console.log(`Margin ${VERSION}`);
@@ -4070,7 +4075,7 @@ function listen(port, attempts = 10) {
   };
   server.once('error', onError);
   server.once('listening', onListening);
-  server.listen(port, '127.0.0.1');
+  server.listen(want, '127.0.0.1');
 }
 
 markInterruptedRuns();

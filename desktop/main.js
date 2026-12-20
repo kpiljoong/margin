@@ -7,7 +7,7 @@
 const { app, BrowserWindow, Menu, dialog, shell, ipcMain, session, globalShortcut, net } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { fork, execFileSync } = require('child_process');
+const { fork, execFile, execFileSync } = require('child_process');
 const { Updater, DOWNLOAD_PAGE } = require('./updater');
 
 const APP_ROOT = path.join(__dirname, '..');
@@ -746,6 +746,61 @@ ipcMain.on('desktop:page-store-set', (e, entries) => {
 app.on('will-quit', () => { if (pageSaveTimer) { clearTimeout(pageSaveTimer); pageSaveTimer = null; saveConfig(); } });
 
 // Menu items that act inside the web UI.
+// ---- memory use (View › Memory Use): every process of the app, by window.
+// Electron's own from its metrics; the note servers and what they started
+// (agents) from the system's process list. Working set, in KB from both.
+function osProcesses() {
+  return new Promise((resolve) => {
+    let asker = 0; // the process that asks: not one of the app's
+    const done = (parse) => (err, out) => { let list = []; try { list = err ? [] : parse(String(out)); } catch { /* none */ } resolve({ list, asker }); };
+    const opts = { windowsHide: true, maxBuffer: 16 << 20, timeout: 15000 };
+    if (process.platform === 'win32') {
+      asker = execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,Name | ConvertTo-Json -Compress'], opts, done((out) => {
+        const list = JSON.parse(out);
+        return (Array.isArray(list) ? list : [list]).map((x) => ({ pid: x.ProcessId, ppid: x.ParentProcessId, kb: Math.round((x.WorkingSetSize || 0) / 1024), name: String(x.Name || '') }));
+      })).pid;
+    } else {
+      asker = execFile('ps', ['-A', '-o', 'pid=,ppid=,rss=,comm='], opts, done((out) => out.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter(Boolean)
+        .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), kb: Number(m[3]), name: path.basename(m[4].trim()) })))).pid;
+    }
+  });
+}
+async function memoryUse() {
+  const metrics = app.getAppMetrics();
+  const metric = new Map(metrics.map((m) => [m.pid, m]));
+  const { list: all, asker } = await osProcesses();
+  const os = all.filter((x) => x.pid !== asker && x.ppid !== asker);
+  const byPid = new Map(os.map((x) => [x.pid, x]));
+  const kids = new Map();
+  for (const x of os) { if (!kids.has(x.ppid)) kids.set(x.ppid, []); kids.get(x.ppid).push(x); }
+  const under = (pid) => { const out = []; const walk = (q) => { for (const c of kids.get(q) || []) { if (out.includes(c)) continue; out.push(c); walk(c.pid); } }; walk(pid); return out; };
+  const kbOf = (pid) => metric.get(pid)?.memory?.workingSetSize ?? byPid.get(pid)?.kb ?? 0;
+  const rows = [];
+  const seen = new Set();
+  const add = (group, what, pid) => { if (!pid || seen.has(pid)) return; seen.add(pid); rows.push({ group, what, pid, kb: kbOf(pid) }); };
+  const agentName = (n) => n.replace(/\.(exe|cmd)$/i, '').replace(/^cmd$/i, 'cmd (runs an agent)');
+  for (const v of views) {
+    if (!v.win || v.win.isDestroyed()) continue;
+    const group = v.root ? path.basename(v.root) : 'Window';
+    const wc = v.win.webContents;
+    const page = wc.getOSProcessId();
+    add(group, 'Window (the page)', page);
+    for (const f of wc.mainFrame.framesInSubtree) {
+      if (f.osProcessId === page) continue;
+      add(group, /mermaid-frame/.test(f.url) ? 'Diagrams (Mermaid)' : /\/k\//.test(f.url) ? 'HTML page' : 'Frame', f.osProcessId);
+    }
+    if (v.server?.pid) {
+      add(group, 'Note server', v.server.pid);
+      for (const c of under(v.server.pid)) add(group, `Agent: ${agentName(c.name)}`, c.pid);
+    }
+  }
+  for (const [w, what] of [[updateWin, 'Update window'], [agentWin, 'Agent window']]) if (w && !w.isDestroyed()) add('App', what, w.webContents.getOSProcessId());
+  for (const m of metrics) add('App', m.type === 'Browser' ? 'Main' : m.type === 'GPU' ? 'Graphics (GPU)' : m.type === 'Tab' ? 'Page (no window)' : m.name || m.type, m.pid);
+  // Anything else the app started (a window's left behind, say).
+  for (const c of under(process.pid)) if (!/crashpad/i.test(c.name)) add('Other', agentName(c.name), c.pid);
+  return { platform: process.platform, rows };
+}
+ipcMain.handle('desktop:memory-use', (e) => (viewFrom(e) ? memoryUse() : null));
 ipcMain.handle('desktop:get-shortcuts', (e) => (viewFrom(e) ? { ...(config.shortcuts || {}) } : null));
 // Stores the changed shortcuts and puts them in the menu and the system.
 ipcMain.handle('desktop:set-shortcuts', (e, custom) => {
@@ -880,6 +935,7 @@ function buildMenu() {
         { label: 'Toggle Sidebar', accelerator: keysFor('sidebar'), click: sendCommand('sidebar') },
         { label: 'Split Editor / Switch Pane', accelerator: keysFor('split'), click: sendCommand('split') },
         { label: 'Choose Theme…', click: sendCommand('theme') },
+        { label: 'Memory Use', click: sendCommand('memory') },
         { type: 'separator' },
         { role: 'reload' },
         { role: 'toggleDevTools' },

@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('agentNotesDesktop', {
   // The interface's size (the whole page, 0.5–2).
   setZoom: (f) => { const n = Number(f); if (n >= 0.5 && n <= 2) webFrame.setZoomFactor(n); },
   closeWindow: () => ipcRenderer.send('desktop:close-window'),
+  // Memory of each of the app's processes, by window ({ platform, rows: [{ group, what, pid, kb }] }).
+  memoryUse: () => ipcRenderer.invoke('desktop:memory-use'),
   // Changed keyboard shortcuts ({ id: keys }), kept in the app's config so the
   // menu and the system-wide shortcut use them too.
   getShortcuts: () => ipcRenderer.invoke('desktop:get-shortcuts'),

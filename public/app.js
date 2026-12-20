@@ -3607,6 +3607,7 @@ const COMMANDS = [
   ['Switch note (buffers)…', () => setTimeout(pickTab, 0), { key: 'buffers' }],
   ['Back to the note before', otherBuffer, { key: 'other-note' }],
   ['Messages', () => openMessages()],
+  ['Memory use (each process of the app, by window)', () => openMemory()],
   ['Agent runs (as a buffer)', () => openRuns()],
   ['Search results (as a buffer)', () => openSearchBuffer()],
   ['Recipes: edit (RECIPES.md)', () => editRecipes()],
@@ -8564,6 +8565,7 @@ const SPECIAL = {
   tasks: { name: () => '☐ Tasks', title: 'Tasks', view: tasksView, refresh: refreshTasks, keys: tasksOwnKeys, open: openTaskAt, make: openTasks },
   search: { name: () => `⌕ ${S.searchQuery.trim() ? `Search: ${S.searchQuery.trim()}` : 'Search'}`, title: 'Search', view: searchView, refresh: () => runSearch(), keys: searchOwnKeys, open: (t, el) => el && openSearchHit(Number(el.dataset.hunk)), make: openSearchBuffer },
   runs: { name: () => '✦ Agent runs', title: 'Agent runs', view: runsView, refresh: () => loadRuns(), keys: runsOwnKeys, open: (t, el) => el && openReview(el.dataset.path), make: openRuns },
+  memory: { name: () => '\u25a5 Memory use', title: 'Memory use', view: memoryView, refresh: (t) => loadMemory(t), open: () => {}, make: openMemory },
   messages: { name: () => '✉ Messages', title: 'Messages', view: messagesView, refresh: (t) => renderContent(t.group), open: copyMessageAt, make: openMessages },
   history: { name: (t) => `History: ${stem(t.path)}`, title: 'History', view: historyView, refresh: (t) => openHistory(t.path), keys: historyOwnKeys, open: (t) => openFile(t.path) },
   gitdiff: { name: (t) => `Δ ${basename(t.path)}`, title: 'Changes since commit', view: gitDiffView, refresh: (t) => openGitDiff(t.path), open: (t) => t.data?.status !== 'deleted' && openFile(t.path) },
@@ -8580,6 +8582,7 @@ const BUFFER_KEYS = {
   search: [['/', 'Search for…']],
   runs: [['t', 'New task…'], ['v', 'Review the next run']],
   messages: [],
+  memory: [],
   history: [['R', 'Restore this version…']],
   gitdiff: [],
   dired: [['^', 'Up a folder'], ['e', 'Edit the names as text (wdired)'], ['R', 'Rename this one (edit, its name picked)'], ['y', 'Plan: take the change'], ['n', 'Plan: leave the change'], ['A', 'Plan: take all'], ['a', 'Plan: apply what is taken']],
@@ -8895,6 +8898,60 @@ function messagesView() {
   }
   return wrap;
 }
+// ---- memory use: each of the app's processes, by window (the desktop app
+// asks the system); again every few seconds while it is in view.
+function openMemory() { const tab = openSpecial('memory'); loadMemory(tab); }
+async function loadMemory(tab) {
+  if (!desktop?.memoryUse) { tab.mem = { error: 'Only in the desktop app.' }; redrawSpecial('memory'); return; }
+  if (tab.memLoading) return;
+  tab.memLoading = true;
+  try { tab.mem = { ...(await desktop.memoryUse()), at: new Date(), heap: performance.memory?.usedJSHeapSize || 0 }; } catch (e) { tab.mem = { error: e.message }; }
+  tab.memLoading = false;
+  redrawSpecial('memory');
+  clearTimeout(tab.memTimer);
+  tab.memTimer = setTimeout(() => { if (S.tabs.includes(tab) && S.groups[tab.group]?.active === tab.id && !document.hidden) loadMemory(tab); else tab.memTimer = 0; }, 5000);
+}
+function memoryView(tab) {
+  const wrap = h('div', { class: 'review buffer-list margin-mem' });
+  const m = tab.mem;
+  if (!m) { wrap.append(h('div', { class: 'review-note' }, 'Asking the system\u2026')); if (!tab.memLoading) loadMemory(tab); return wrap; }
+  if (!tab.memTimer && !tab.memLoading) setTimeout(() => loadMemory(tab), 0); // back in view: on again
+  if (m.error) { wrap.append(h('div', { class: 'review-note' }, m.error)); return wrap; }
+  const mb = (kb) => `${Math.round(kb / 1024).toLocaleString()} MB`;
+  const total = m.rows.reduce((k, r) => k + r.kb, 0);
+  const groups = new Map();
+  for (const r of m.rows) { if (!groups.has(r.group)) groups.set(r.group, []); groups.get(r.group).push(r); }
+  const most = Math.max(1, ...m.rows.map((r) => r.kb));
+  wrap.append(h('div', { class: 'review-head' },
+    h('div', { class: 'task' }, `Memory use: ${mb(total)}`),
+    h('div', { class: 'meta' },
+      h('span', {}, `${m.rows.length} processes, ${m.at.toTimeString().slice(0, 8)} (again every 5 s while shown)`),
+      m.heap ? h('span', { title: 'What this window\u2019s scripts hold, part of its page process' }, `this window\u2019s scripts ${mb(m.heap / 1024)}`) : null,
+      h('button', { class: 'btn small', onclick: () => loadMemory(tab) }, 'Refresh'))));
+  // Windows first (the biggest first), then the app's own, then the rest.
+  const order = [...groups.keys()].sort((a, b) => (a === 'Other') - (b === 'Other') || (a === 'App') - (b === 'App') || groups.get(b).reduce((k, r) => k + r.kb, 0) - groups.get(a).reduce((k, r) => k + r.kb, 0));
+  for (const g of order) {
+    const list = groups.get(g).sort((a, b) => b.kb - a.kb);
+    const sum = list.reduce((k, r) => k + r.kb, 0);
+    wrap.append(h('div', { class: 'margin-mem-group' },
+      h('span', { class: 'grow' }, g === 'App' ? 'The app (shared by every window)' : g === 'Other' ? 'Other (started by the app, no window of its own)' : `Workspace: ${g}`),
+      h('span', { class: 'margin-mem-mb' }, mb(sum))));
+    for (const r of list) {
+      const fill = h('span');
+      fill.style.width = `${Math.max(1, Math.round((r.kb / most) * 100))}%`; // (CSSOM: the CSP allows no style attribute)
+      wrap.append(h('div', { class: 'margin-mem-row kb-item', 'data-path': String(r.pid) },
+        h('span', { class: 'margin-mem-what' }, r.what),
+        h('span', { class: 'margin-mem-bar' }, fill),
+        h('span', { class: 'margin-mem-pid' }, `pid ${r.pid}`),
+        h('span', { class: 'margin-mem-mb' }, mb(r.kb))));
+    }
+  }
+  wrap.append(h('div', { class: 'review-note margin-mem-note' },
+    'Memory in use by each process (its working set). Parts that processes share are counted in each, so the total is a little more than the app really takes. ',
+    'The Mermaid process comes when a diagram is first drawn and goes after a while without one. Agents are the AI helpers the app started (Claude Code and the like); some stay ready for a while after they answered.'));
+  return wrap;
+}
+
 function copyMessageAt(tab, el) {
   const m = el && messages.find((x) => String(x.seq) === el.dataset.path);
   if (m) navigator.clipboard.writeText(m.msg).then(() => { el.classList.add('copied'); setTimeout(() => el.classList.remove('copied'), 600); });
@@ -11100,6 +11157,7 @@ const ACTIONS = {
   'replace-sel': () => replaceSel(),
   comment: () => commentHere(),
   comments: () => showComments(),
+  memory: () => openMemory(),
   meeting: toggleMeeting,
   'meeting-decision': () => classifyHere('decision'),
   'meeting-todo': () => classifyHere('todo'),

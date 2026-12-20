@@ -2603,3 +2603,14 @@ img.part { border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
 
 /* Quick name tip on tree rows and tabs (app.js quickTip) */
 .margin-quick-tip { position: fixed; z-index: 60; max-width: min(520px, 80vw); padding: 4px 8px; background: var(--bg-2); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 18px var(--shadow); font-size: 12px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
+
+/* Memory use buffer (app.js memoryView) */
+.margin-mem-group { display: flex; gap: 8px; margin: 14px 10px 4px; padding-bottom: 3px; border-bottom: 1px solid var(--border); font-weight: 600; font-size: 13px; }
+.margin-mem-group .grow { flex: 1; }
+.margin-mem-row { display: grid; grid-template-columns: minmax(140px, 1.2fr) 2fr 90px 80px; align-items: center; gap: 10px; padding: 3px 10px; border-radius: var(--radius); font-size: 13px; }
+.margin-mem-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.margin-mem-bar { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 8%, transparent); overflow: hidden; }
+.margin-mem-bar > span { display: block; height: 100%; background: var(--accent); }
+.margin-mem-pid { color: var(--fg-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.margin-mem-mb { text-align: right; font-variant-numeric: tabular-nums; }
+.margin-mem-note { margin-top: 14px; }
