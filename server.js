@@ -30,6 +30,7 @@ const { themesMargin, themeNote } = require('./lib/themes');
 const { reviewMargin, datesIn } = require('./lib/review');
 const { roomMargin } = require('./lib/room');
 const ontology = require('./lib/ontology');
+const linkgraph = require('./lib/linkgraph');
 
 const APP_DIR = __dirname;
 const PUBLIC_DIR = path.join(APP_DIR, 'public');
@@ -566,6 +567,36 @@ function wikiInit() {
   if (!fs.existsSync(abs)) { writeFileAtomic(abs, ontology.DEFAULT_ONTOLOGY); treeCache = null; }
   return wikiInfo();
 }
+// Graph (public/graph.js): the notes around one by their [[links]] (hop 1
+// and 2), the links it has to notes that aren't there, the notes close to
+// it in meaning that no link joins (the local model, when it is on), and the
+// notes with no link at all. Names only: nothing is sent anywhere.
+async function graphAround(rel, depth) {
+  const w = wikiState();
+  w.links ||= linkgraph.linkMap(w.graph);
+  const nodes = w.graph.nodes;
+  const nameOf = (p) => nodes.get(p)?.name || path.posix.basename(p).replace(/\.[^.]+$/, '');
+  const lone = linkgraph.orphans(w.links, (p) => nodes.get(p)?.mtime || 0);
+  const res = { notes: nodes.size, orphans: lone.slice(0, 60).map((p) => ({ path: p, name: nameOf(p) })), orphanCount: lone.length };
+  const center = typeof rel === 'string' && w.links.out.has(rel) ? rel : null;
+  if (!center) return { ...res, center: null };
+  const a = linkgraph.around(w.links, center, { depth: depth === 1 ? 1 : 2, max: 80 });
+  res.center = center;
+  res.nodes = a.nodes.map((n) => ({ ...n, name: nameOf(n.path) }));
+  res.edges = a.edges;
+  res.hidden = a.hidden;
+  res.missing = [...(w.links.missing.get(center) || [])].slice(0, 40);
+  res.near = null;
+  if (embed.status().state === 'ready') {
+    const c = cachedText(center);
+    recallEsm ||= await import(require('url').pathToFileURL(path.join(__dirname, 'public', 'recall.js')).href);
+    const texts = c ? recallEsm.parasOf(c.text).filter((p) => recallEsm.paraWorthy(p.text)).slice(0, 24).map((p) => p.text.slice(0, 2000)) : [];
+    const r = texts.length ? await embed.near(center, texts) : null;
+    if (r?.results) res.near = linkgraph.nearUnlinked(r.results, w.links, center, { skip: (p) => privateRel(p) }).map((x) => ({ ...x, name: nameOf(x.path) }));
+  }
+  return res;
+}
+
 // What a wiki task shares: the ontology, the wiki, and the note in view —
 // and, for a task on the wiki itself (a question, a page, a fix), the notes
 // the wiki cites (the sources it was read from). Reading a note in needs
@@ -3567,6 +3598,7 @@ async function routeApi(method, url, body) {
   if (method === 'GET' && p === '/api/tasks') return listTasks();
   if (method === 'GET' && p === '/api/wiki') return wikiInfo();
   if (method === 'POST' && p === '/api/wiki/init') return wikiInit();
+  if (method === 'GET' && p === '/api/graph') return graphAround(url.searchParams.get('path'), Number(url.searchParams.get('depth')));
   if (method === 'GET' && p === '/api/recall') return recallLines(url.searchParams.get('sig') || '');
   if (method === 'POST' && p === '/api/recall/known') return addKnown(body || {});
   if (method === 'POST' && p === '/api/recall/judge') return recallJudge(body || {});

@@ -33,6 +33,7 @@ import { sectionRange, linesRange } from './narrow.js';
 import { listing as dirListing, planDired, describeOps, orderOps, plainLine } from './dired.js';
 import { docOf } from './docs.js';
 import { wikiView, wikiTasks } from './wiki.js';
+import { graphPicture } from './graph.js';
 import SHORTCUTS from './shortcuts.json' with { type: 'json' };
 import { effectiveKeys, eventKeys, normalize, keyLabel, unusable, conflicts, customOnly } from './keys.js';
 import { THEMES, allThemes, applyTheme, resolveTheme, onSystemThemeChange, setCustomThemes, validateTheme, exportTheme } from './themes.js';
@@ -1199,6 +1200,7 @@ const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Linked mentions ([[Name]]) plus unlinked ones: plain-text occurrences of the
 // note's name elsewhere, which can be turned into links with one click.
 async function loadBacklinks(path) {
+  graphFollow(path);
   const name = stem(path);
   const linkRe = new RegExp(`\\[\\[${escRe(name)}(\\||\\]|#)`, 'i');
   const mentionRe = new RegExp(`(^|[^\\p{L}\\p{N}\\[])(${escRe(name)})(?![\\p{L}\\p{N}\\]])`, 'iu');
@@ -1451,7 +1453,8 @@ function filesPanel() {
         body.append(row);
       }
     }
-    body.append(h('div', { class: 'section-label' }, `Linked from (${S.backlinks.length})`));
+    body.append(h('div', { class: 'section-label margin-graph-label' }, h('span', {}, `Linked from (${S.backlinks.length})`),
+      h('button', { class: 'margin-graph-open', title: 'Graph: the notes around this one by their links', onclick: () => openGraph(tab.path) }, '\u25ce Graph')));
     if (!S.backlinks.length) body.append(h('div', { class: 'empty' }, `No notes link to [[${stem(tab.path)}]] yet.`));
     for (const b of S.backlinks) body.append(h('div', { class: 'outline-row', title: b.path, onclick: () => openFile(b.path, { line: b.matches[0]?.line }) }, `↩ ${stem(b.path)}`));
     if (S.mentions?.length) {
@@ -3608,6 +3611,7 @@ const COMMANDS = [
   ['Back to the note before', otherBuffer, { key: 'other-note' }],
   ['Messages', () => openMessages()],
   ['Memory use (each process of the app, by window)', () => openMemory()],
+  ['Graph: the notes around this one by their links', () => openGraph()],
   ['Agent runs (as a buffer)', () => openRuns()],
   ['Search results (as a buffer)', () => openSearchBuffer()],
   ['Recipes: edit (RECIPES.md)', () => editRecipes()],
@@ -8565,6 +8569,7 @@ const SPECIAL = {
   tasks: { name: () => '☐ Tasks', title: 'Tasks', view: tasksView, refresh: refreshTasks, keys: tasksOwnKeys, open: openTaskAt, make: openTasks },
   search: { name: () => `⌕ ${S.searchQuery.trim() ? `Search: ${S.searchQuery.trim()}` : 'Search'}`, title: 'Search', view: searchView, refresh: () => runSearch(), keys: searchOwnKeys, open: (t, el) => el && openSearchHit(Number(el.dataset.hunk)), make: openSearchBuffer },
   runs: { name: () => '✦ Agent runs', title: 'Agent runs', view: runsView, refresh: () => loadRuns(), keys: runsOwnKeys, open: (t, el) => el && openReview(el.dataset.path), make: openRuns },
+  graph: { name: (t) => `\u25ce ${t.center ? `Graph: ${stem(t.center)}` : 'Graph'}`, title: 'Graph', view: graphView, refresh: (t) => loadGraph(t), keys: graphOwnKeys, open: openGraphAt, make: () => openGraph() },
   memory: { name: () => '\u25a5 Memory use', title: 'Memory use', view: memoryView, refresh: (t) => loadMemory(t), open: () => {}, make: openMemory },
   messages: { name: () => '✉ Messages', title: 'Messages', view: messagesView, refresh: (t) => renderContent(t.group), open: copyMessageAt, make: openMessages },
   history: { name: (t) => `History: ${stem(t.path)}`, title: 'History', view: historyView, refresh: (t) => openHistory(t.path), keys: historyOwnKeys, open: (t) => openFile(t.path) },
@@ -8583,6 +8588,7 @@ const BUFFER_KEYS = {
   runs: [['t', 'New task…'], ['v', 'Review the next run']],
   messages: [],
   memory: [],
+  graph: [['d', 'Links of links: show / hide'], ['f', 'Follow the note in view: on / off'], ['c', 'Copy a [[link]] to it'], ['m', 'Put it in the middle']],
   history: [['R', 'Restore this version…']],
   gitdiff: [],
   dired: [['^', 'Up a folder'], ['e', 'Edit the names as text (wdired)'], ['R', 'Rename this one (edit, its name picked)'], ['y', 'Plan: take the change'], ['n', 'Plan: leave the change'], ['A', 'Plan: take all'], ['a', 'Plan: apply what is taken']],
@@ -8952,6 +8958,99 @@ function memoryView(tab) {
   return wrap;
 }
 
+// ---- graph: a note and the notes around it by their [[links]]
+// (public/graph.js; server.js graphAround), the links it has to notes not
+// written yet, notes close to it in meaning that no link joins (the local
+// model, when on), and the notes with no link at all. It follows the note
+// in view unless told not to.
+function openGraph(path) {
+  const from = path || fileTab()?.path;
+  const tab = openSpecial('graph', { center: null, depth: 2, follow: true });
+  if (from && isNote(from)) tab.center = from;
+  loadGraph(tab);
+}
+async function loadGraph(tab) {
+  const seq = (tab.seq || 0) + 1;
+  tab.seq = seq;
+  tab.stale = false;
+  let d;
+  try { d = await api('GET', `/api/graph?path=${encodeURIComponent(tab.center || '')}&depth=${tab.depth}`); } catch (e) { d = { error: e.message }; }
+  if (tab.seq !== seq) return;
+  tab.data = d;
+  redrawSpecial('graph');
+  renderTabs();
+}
+function graphShown(t) { return S.tabs.includes(t) && S.groups[t.group]?.active === t.id; }
+function graphFollow(path) {
+  const t = S.tabs.find((x) => x.kind === 'graph');
+  if (!t?.follow || !isNote(path) || t.center === path) return;
+  t.center = path;
+  if (graphShown(t)) loadGraph(t); else t.stale = true;
+}
+const refreshGraphSoon = debounce(() => { const t = S.tabs.find((x) => x.kind === 'graph'); if (t) { if (graphShown(t)) loadGraph(t); else t.stale = true; } }, 600);
+function graphCenter(tab, path) {
+  if (!path) return;
+  tab.center = path;
+  loadGraph(tab);
+}
+function copyGraphLink(path) {
+  const link = `[[${stem(path)}]]`;
+  navigator.clipboard.writeText(link).then(() => toast(`Copied ${link}`), () => toast('Couldn\u2019t copy', 'error'));
+}
+function openGraphAt(tab, el) {
+  if (!el) return;
+  if (el.dataset.missing) followOrCreate(el.dataset.missing, tab.data?.center);
+  else if (el.dataset.path) openFile(el.dataset.path);
+}
+function graphOwnKeys(e, tab, { cur }) {
+  if (e.key === 'd') { tab.depth = tab.depth === 1 ? 2 : 1; loadGraph(tab); return true; }
+  if (e.key === 'f') { tab.follow = !tab.follow; toast(tab.follow ? 'The graph follows the note in view' : 'The graph stays on this note'); redrawSpecial('graph'); if (tab.follow) graphFollow(fileTab()?.path || ''); return true; }
+  if (e.key === 'c' && cur?.dataset.path) { copyGraphLink(cur.dataset.path); return true; }
+  if (e.key === 'm' && cur?.dataset.path) { graphCenter(tab, cur.dataset.path); return true; }
+  return false;
+}
+function graphView(tab) {
+  const wrap = h('div', { class: 'review buffer-list margin-graph' });
+  const d = tab.data;
+  if (tab.stale) setTimeout(() => loadGraph(tab), 0);
+  if (!d) { wrap.append(h('div', { class: 'review-note' }, 'Reading the links\u2026')); return wrap; }
+  if (d.error) { wrap.append(h('div', { class: 'review-note' }, d.error)); return wrap; }
+  const row = (path, label, ...rest) => h('div', { class: 'margin-graph-row kb-item', 'data-path': path, title: path },
+    h('span', { class: 'margin-graph-name', onclick: () => openFile(path) }, label), ...rest);
+  const center = d.center;
+  wrap.append(h('div', { class: 'review-head' },
+    h('div', { class: 'task' }, center ? `Graph: ${stem(center)}` : 'Graph'),
+    h('div', { class: 'meta' },
+      h('span', {}, center ? `${d.nodes.length - 1} note${d.nodes.length === 2 ? '' : 's'} around it${d.hidden ? `, ${d.hidden} more not shown` : ''}` : 'Open a note to see the notes around it.'),
+      center ? h('button', { class: `btn small${tab.depth === 2 ? ' on' : ''}`, title: 'The notes linked to the ones it links to (d)', onclick: () => { tab.depth = tab.depth === 1 ? 2 : 1; loadGraph(tab); } }, tab.depth === 2 ? 'Links of links: shown' : 'Links of links: hidden') : null,
+      h('button', { class: `btn small${tab.follow ? ' on' : ''}`, title: 'Put the note you open in the middle (f)', onclick: () => pressBufferKey(tab, 'f') }, tab.follow ? 'Follows the note in view' : 'Stays on this note'),
+      center ? h('button', { class: 'btn small', onclick: () => openFile(center) }, 'Open it') : null)));
+  if (center) {
+    const pic = h('div', { class: 'margin-graph-box' }, graphPicture(d, { onPick: (p) => graphCenter(tab, p), onOpen: (p) => openFile(p) }));
+    wrap.append(pic, h('div', { class: 'margin-graph-hint' }, d.nodes.length > 1 ? 'Click a note to put it in the middle, double-click to open it. The wheel zooms, a drag moves.' : 'No links to it or from it yet.'));
+    if (d.missing?.length) {
+      wrap.append(h('div', { class: 'section-label' }, `Links to notes not written yet (${d.missing.length})`));
+      for (const m of d.missing) wrap.append(h('div', { class: 'margin-graph-row kb-item', 'data-missing': m, title: `Write [[${m}]]` },
+        h('span', { class: 'margin-graph-name margin-graph-missing', onclick: () => followOrCreate(m, center) }, `[[${m}]]`)));
+    }
+    if (d.near === null) {
+      wrap.append(h('div', { class: 'section-label' }, 'Close in meaning, no link'),
+        h('div', { class: 'margin-graph-hint' }, 'With \u201cThe margin understands\u201d on (Settings), notes about the same thing that no link joins show here.'));
+    } else if (d.near?.length) {
+      wrap.append(h('div', { class: 'section-label' }, `Close in meaning, no link (${d.near.length})`));
+      for (const n of d.near) wrap.append(row(n.path, n.name,
+        h('span', { class: 'margin-graph-meta' }, `${n.hits} paragraph${n.hits === 1 ? '' : 's'} alike`),
+        h('button', { class: 'mention-link', title: `Copy [[${stem(n.path)}]] to paste where it belongs`, onclick: () => copyGraphLink(n.path) }, 'Copy link'),
+        h('button', { class: 'mention-link', title: 'Put it in the middle', onclick: () => graphCenter(tab, n.path) }, '\u25ce')));
+    }
+  }
+  wrap.append(h('div', { class: 'section-label' }, `Notes with no links (${d.orphanCount} of ${d.notes})`));
+  if (!d.orphans.length) wrap.append(h('div', { class: 'margin-graph-hint' }, 'Every note links or is linked.'));
+  for (const o of d.orphans) wrap.append(row(o.path, o.name, h('span', { class: 'margin-graph-meta' }, dirname(o.path))));
+  if (d.orphanCount > d.orphans.length) wrap.append(h('div', { class: 'margin-graph-hint' }, `and ${d.orphanCount - d.orphans.length} more`));
+  return wrap;
+}
+
 function copyMessageAt(tab, el) {
   const m = el && messages.find((x) => String(x.seq) === el.dataset.path);
   if (m) navigator.clipboard.writeText(m.msg).then(() => { el.classList.add('copied'); setTimeout(() => el.classList.remove('copied'), 600); });
@@ -9213,7 +9312,7 @@ function connectEvents() {
     const affected = S.tabs.filter((t) => isDoc(t) && (!paths.length || changed.has(t.path)));
     if (affected.length) await syncTabs(affected);
     for (const p of paths) if (isDrawing(p) || isMermaidFile(p) || isNote(p)) refreshEmbeds(p);
-    if (paths.some((p) => /\.(md|markdown|mdx|txt)$/i.test(p))) { loadTags(); loadOutside(); refreshTasksSoon(); refreshWikiSoon(); const t = fileTab(); if (t) loadBacklinks(t.path); }
+    if (paths.some((p) => /\.(md|markdown|mdx|txt)$/i.test(p))) { loadTags(); loadOutside(); refreshTasksSoon(); refreshWikiSoon(); refreshGraphSoon(); const t = fileTab(); if (t) loadBacklinks(t.path); }
     loadGitSoon();
   }, 60));
   es.addEventListener('runs', () => loadRuns().then(() => {
@@ -11158,6 +11257,7 @@ const ACTIONS = {
   comment: () => commentHere(),
   comments: () => showComments(),
   memory: () => openMemory(),
+  graph: () => openGraph(),
   meeting: toggleMeeting,
   'meeting-decision': () => classifyHere('decision'),
   'meeting-todo': () => classifyHere('todo'),

@@ -102,6 +102,13 @@ test('suggesting: the note untouched until applied; comments beside it, read by 
   assert.deepEqual((await api('GET', '/api/comments-in')).notes.map((n) => n.path), ['m.md', 'sub/n.md']);
   await assert.rejects(api('GET', '/api/comments-in?dir=../x'), { status: 400 });
 
+  // Graph: the note in the middle, no links yet (both notes with none), no local model.
+  const g = await api('GET', '/api/graph?path=m.md&depth=2');
+  assert.equal(g.center, 'm.md');
+  assert.deepEqual(g.nodes.map((n) => [n.path, n.hop]), [['m.md', 0]]);
+  assert.deepEqual([g.near, g.missing, g.orphanCount, g.orphans.map((o) => o.path).sort()], [null, [], 2, ['m.md', 'sub/n.md']]);
+  assert.equal((await api('GET', '/api/graph?path=nope.md')).center, null);
+
   // Comments go with a renamed note.
   await api('POST', '/api/rename', { from: 'm.md', to: 'minutes.md' });
   assert.equal((await api('GET', '/api/comments?path=minutes.md')).comments.length, 6);

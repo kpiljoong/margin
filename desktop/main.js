@@ -935,6 +935,7 @@ function buildMenu() {
         { label: 'Toggle Sidebar', accelerator: keysFor('sidebar'), click: sendCommand('sidebar') },
         { label: 'Split Editor / Switch Pane', accelerator: keysFor('split'), click: sendCommand('split') },
         { label: 'Choose Theme…', click: sendCommand('theme') },
+        { label: 'Graph', click: sendCommand('graph') },
         { label: 'Memory Use', click: sendCommand('memory') },
         { type: 'separator' },
         { role: 'reload' },
