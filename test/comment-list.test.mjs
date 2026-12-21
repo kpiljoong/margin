@@ -140,3 +140,16 @@ test('for an agent: the comments of a folder, note by note', async () => {
   assert.doesNotMatch(out, /b\.md/);
   assert.equal(forAgentAll('/v', [b]), '');
 });
+
+test('the same words in two cells of a table: the row picked in the preview, not the one above', async () => {
+  const { renderMarkdown } = await import('../public/markdown.js');
+  const { anchorOf } = await import('../public/comment-list.js');
+  const two = '2\uBA85';
+  const T = ['# Team', '', '| who | now | next |', '|---|---|---|', `| design | ${two} | 1 |`, `| backend and the servers and the database | 3 | ${two} |`].join('\n');
+  // Each row of the preview says its line, so a pick in it says that line.
+  assert.match(renderMarkdown(T), /<tr data-line="5">/);
+  const r = sourceRange(T, 5, two);
+  assert.equal(T.slice(0, r[0]).split('\n').length - 1, 5);
+  const a = anchorOf(T, { quote: two, line: 5 });
+  assert.equal(a[0], r[0]);
+});

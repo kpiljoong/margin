@@ -188,10 +188,11 @@ function renderBlocks(src, offset) {
       const at = i;
       i += 2;
       const rows = [];
-      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(splitRow(lines[i++]));
+      // Each row says its line, so words picked in a row are found in it.
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push({ cells: splitRow(lines[i]), line: i++ });
       const cell = (t, c, k) => `<${t}${aligns[k] ? ` class="al-${aligns[k]}"` : ''}>${inline(c)}</${t}>`;
       out.push(`<table data-line="${at + offset}"><thead><tr>${head.map((c, k) => cell('th', c, k)).join('')}</tr></thead>` +
-        `<tbody>${rows.map((r) => `<tr>${head.map((_, k) => cell('td', r[k] || '', k)).join('')}</tr>`).join('')}</tbody></table>`);
+        `<tbody>${rows.map((r) => `<tr data-line="${r.line + offset}">${head.map((_, k) => cell('td', r.cells[k] || '', k)).join('')}</tr>`).join('')}</tbody></table>`);
       continue;
     }
     // A paragraph: this line at least (a line no block above took, such as a

@@ -12,6 +12,8 @@ export function anchorOf(text, c) {
     if (!q) continue;
     let best = -1;
     for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + 1)) {
+      // On its own line it is that one (a table row: the cell above can be nearer).
+      if (i >= want && !text.slice(want, i).includes('\n')) { best = i; break; }
       if (best < 0 || Math.abs(i - want) < Math.abs(best - want)) best = i;
       if (i > want) break;
     }
@@ -96,6 +98,8 @@ export function sourceRange(src, line, picked) {
   let bestGap = Infinity;
   for (let i = plain.indexOf(want); i >= 0; i = plain.indexOf(want, i + 1)) {
     const at = map[i];
+    // On the block's own line it is that one (a table row: the cell above can be nearer).
+    if (at >= lineAt && !src.slice(lineAt, at).includes('\n')) { best = i; break; }
     // Before the block's line counts for more: the words are in it or below.
     const gap = at >= lineAt ? at - lineAt : (lineAt - at) * 4;
     if (gap < bestGap) { best = i; bestGap = gap; }
