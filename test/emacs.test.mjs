@@ -245,3 +245,19 @@ test('M-x runs a command by name and C-c opens the leader, as in Emacs (ESC x to
   assert.equal(commandOf('M-x'), 'execute-extended-command');
   assert.equal(commandOf('C-c'), 'margin-leader');
 });
+
+test('C-> adds the next place the words are (multiple-cursors\u2019 key), again while there are cursors', (t) => {
+  t.after(() => { emacs.on = false; emacs.hooks = {}; });
+  emacs.on = true;
+  emacs.hooks = { echo: () => {} };
+  let added = 0;
+  const ed = { extra: [], find: { open: false }, ta: { selectionStart: 2, selectionEnd: 5, value: 'a two two' }, _addNextOccurrence() { added++; this.extra.push([6, 9]); } };
+  const keys = new EmacsKeys(ed);
+  const ev = (o) => ({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, preventDefault() {}, ...o });
+  const press = () => keys.key(ev({ code: 'Period', key: '>', ctrlKey: true, shiftKey: true }));
+  assert.equal(press(), true);
+  assert.equal(press(), true, 'with a second cursor already');
+  assert.equal(added, 2);
+  assert.equal(commandOf('C->'), 'mark-next-like-this');
+  assert.ok(emacsCommands().some((c) => c.name === 'mark-next-like-this' && c.keys === 'C->'));
+});

@@ -528,7 +528,7 @@ Built without external libraries to stay lightweight. The editor is a native `te
 | Tab / ⇧Tab | Indent / outdent (works on multiple lines) |
 | ⌘[ / ⌘] | Go to previous / next file (in the order opened, like a browser). The mouse back/forward buttons and the ← → buttons above the editor do the same |
 | F2 | Rename / move the current note |
-| ⌘D / ⌘⇧L | Add next occurrence of the word to selection / select all → type, delete, paste in several places at once (Esc to clear) |
+| ⌘D / ⌘⇧L | Add next occurrence of the word to selection / select all → type, delete, paste in several places at once (Esc to clear). With Emacs keys on, ⌃> (C->, as multiple-cursors) adds the next one too |
 | Tab / ⇧Tab (in a table) | Move to next / previous cell and auto-align table columns (⌘⌥T: align only) |
 | ⌘⌥\\ | Split to the side / switch to the other pane |
 | ⌘⇧G | Git panel |

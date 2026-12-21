@@ -502,7 +502,7 @@ const KEYS = {
   'M-u': 'upcase-word', 'M-l': 'downcase-word', 'M-c': 'capitalize-word', 'M-q': 'fill-paragraph',
   'C-t': 'transpose-chars', 'M-t': 'transpose-words', 'M-^': 'join-line', 'M-SPC': 'just-one-space', 'M-\\': 'delete-horizontal-space',
   'C-o': 'open-line', 'C-/': 'undo', 'C-_': 'undo', 'C-?': 'redo', 'C-M-_': 'redo', 'M-/': 'dabbrev-expand', 'M-=': 'count-words-region',
-  'M-x': 'execute-extended-command', 'C-c': 'margin-leader',
+  'M-x': 'execute-extended-command', 'C-c': 'margin-leader', 'C->': 'mark-next-like-this',
   'C-x': 'ctl-x', 'M-g': 'goto-map', 'M-s': 'search-map', 'C-u': 'universal-argument', 'M--': 'negative-argument', ESC: 'meta-prefix',
   ...Object.fromEntries([...'0123456789'].map((d) => [`M-${d}`, 'digit-argument'])),
 };
@@ -563,7 +563,7 @@ export const COMMAND_DOCS = {
   'delete-trailing-whitespace': 'Delete spaces at the ends of lines (the region’s, else the note’s)',
   'forward-sentence': 'To the end of the sentence', 'backward-sentence': 'To the start of the sentence',
   'kill-sentence': 'Kill to the end of the sentence', 'backward-kill-sentence': 'Kill back to the sentence’s start',
-  'mark-word': 'Select to the end of the word (again: one more word)', 'count-words-region': 'Count the lines, words and characters (the region’s, else the note’s)',
+  'mark-word': 'Select to the end of the word (again: one more word)', 'mark-next-like-this': 'Add the next place the selected words are (more cursors, as Add next occurrence)', 'count-words-region': 'Count the lines, words and characters (the region’s, else the note’s)',
   'indent-rigidly': 'Indent the lines: ← → (⇧: two columns), or ⌃U n first', 'what-cursor-position': 'The character at the caret, and where it is',
 };
 
@@ -788,7 +788,8 @@ export class EmacsKeys {
       this.indenting = false;
       this.unsay();
     }
-    if (!emacs.on || this.ed.extra.length) return false;
+    // With more cursors the keys are the editor's, but for adding one more.
+    if (!emacs.on || (this.ed.extra.length && KEYS[name] !== 'mark-next-like-this')) return false;
     if (this.transient && name === this.transient.key) { e.preventDefault(); this.run(this.transient.cmd, true); return true; }
     this.transient = null;
     // Digits (and -) after ⌃U or M-digit: the number.
@@ -986,6 +987,7 @@ export class EmacsKeys {
     this.goto(paragraphEdge(v, Math.min(b, Math.max(p, lineEndOf(v, p))), -1));
   }
   // The mark n words on (while it is active: n more words on from it).
+  _mark_next_like_this() { this.ed._addNextOccurrence(); }
   _mark_word({ n }) {
     const v = this.ta.value;
     const p = this.point();
