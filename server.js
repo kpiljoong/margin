@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { buildHunks, applyHunks, mergeHunks } = require('./lib/diff');
 const { loadIgnore, isPrivateNote } = require('./lib/privacy');
+const { copyName } = require('./lib/copyname');
 const { parseAgentLog } = require('./lib/agentlog');
 const { picturesIn, pictureSize, hiddenIn } = require('./lib/pictures');
 const { lockRanges, lockedHunks, drawerText, drawerScraps, addedLines } = require('./lib/beside');
@@ -2604,6 +2605,27 @@ function rewriteLinks(text, notePathOld, notePathNew, moved, renamedStems) {
   return changed ? out : null;
 }
 
+// A copy of a file beside it ("Plan copy.md"), never over one. Not a note
+// private by its name alone (.agentnotesignore): its copy would not be.
+function duplicatePath({ path: rel }) {
+  const src = workspacePath(rel);
+  let st;
+  try { st = fileStat(src); } catch { throw httpError(404, 'Not found'); }
+  if (!st.isFile()) throw httpError(400, 'Only a file can be copied');
+  const fromRel = relOf(src);
+  const toRel = copyName(fromRel, (r) => fs.existsSync(workspacePath(r)));
+  // (Private in its front matter, the copy is too: that goes along.)
+  const ignored = loadIgnore(ROOT);
+  if (ignored(fromRel) && !ignored(toRel)) throw httpError(409, `${fromRel} is private by its name (.agentnotesignore): a copy would not be. Copy it in your file manager, or name the copy there.`);
+  ours(toRel);
+  try { fs.copyFileSync(src, workspacePath(toRel), fs.constants.COPYFILE_EXCL); } catch (e) {
+    if (e.code === 'EEXIST') throw httpError(409, 'Something with that name was just made: try again');
+    throw e;
+  }
+  treeCache = null;
+  return { to: toRel };
+}
+
 function renamePath({ from, to }) {
   const src = workspacePath(from);
   let dstRel = String(to || '').trim().replace(/^\/+/, '');
@@ -3739,6 +3761,7 @@ async function routeApi(method, url, body) {
   if (method === 'POST' && p === '/api/outside/seen') return outsideSeen(body || {});
   if (method === 'POST' && p === '/api/asset') return saveAsset(body || {});
   if (method === 'POST' && p === '/api/rename') return renamePath(body || {});
+  if (method === 'POST' && p === '/api/duplicate') return duplicatePath(body || {});
   if (method === 'POST' && p === '/api/delete') return deletePath(body || {});
   if (method === 'POST' && p === '/api/restore') return restorePath(body || {});
   if (method === 'POST' && p === '/api/folder') return createFolder(body || {});

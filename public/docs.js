@@ -52,6 +52,7 @@ const DOCS = {
   'Quick capture…': 'A small box to write a thought, task or link down, in Inbox.md or today’s journal; its key works from any app.',
   'Files: Find a file…': 'Opens a note or file by (part of) its name.',
   'Rename / move current note…': 'A new name or folder for the note; [[links]] and embeds to it follow.',
+  'Duplicate current note': 'A copy of the note beside it ("Plan copy.md"), opened, its name to change right away; comments stay with the original.',
   'Delete current note': 'Puts the note in Margin’s trash (.agent-notes/trash), from where it can be restored.',
   'New folder…': 'A new folder, at the top of the vault unless you type a folder before its name.',
   'Reopen closed tab': 'Opens the tab closed last again, in its pane and place; again for the one before. A note comes back with its cursor and undo.',

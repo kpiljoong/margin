@@ -3761,6 +3761,7 @@ const COMMANDS = [
   ['Export note as HTML…', () => exportHtml()],
   ['Print / save note as PDF…', () => printNote()],
   ['Rename / move current note…', () => fileTab() && renameItem(fileTab().path), { key: 'rename' }],
+  ['Duplicate current note', () => fileTab() && duplicateItem(fileTab().path)],
   ['Delete current note', () => fileTab() && deleteItem(fileTab().path)],
   ['New folder…', () => newFolder(), { key: 'new-folder' }],
   ['Reopen closed tab', () => reopenTab(), { key: 'reopen-tab' }],
@@ -4369,6 +4370,7 @@ function fileMenu(e, f) {
     { label: isBookmarked(f.path) ? 'Remove bookmark' : 'Bookmark', run: () => toggleBookmark(f.path) },
     { label: 'Dired: its folder as text…', run: () => openDired(dirname(f.path), f.path) },
     '-',
+    { label: 'Duplicate', run: () => duplicateItem(f.path) },
     { label: 'Rename / move…', key: 'F2', run: () => renameItem(f.path) },
     { label: 'Delete', danger: true, run: () => deleteItem(f.path) },
   ]);
@@ -4415,6 +4417,20 @@ async function renameItem(p, isDir = false) {
     await syncOpenTabs();
     render();
     toast(`Renamed to ${r.to}${r.updated.length ? ` · updated links in ${r.updated.length} note${r.updated.length === 1 ? '' : 's'}` : ''}`);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// A copy of a file beside it ("Plan copy.md", what is typed in it saved
+// first), opened, with its name to change right away (Esc keeps it).
+async function duplicateItem(p) {
+  const tab = S.tabs.find((t) => t.kind === 'file' && t.path === p);
+  if (tab) await flushAutosave(tab);
+  try {
+    const { to } = await api('POST', '/api/duplicate', { path: p });
+    await loadTree();
+    render();
+    toast(`Copied to ${to}`);
+    if (isNote(to)) { await openFile(to); await renameItem(to); }
   } catch (e) { toast(e.message, 'error'); }
 }
 
