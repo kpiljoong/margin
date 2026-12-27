@@ -1,4 +1,5 @@
 import { renderMarkdown, outline, slug } from './markdown.js';
+import { tidyItems, stepItem, placeMenu } from './menu.js';
 import { glide, hold, enter } from './motion.js';
 import { parseXywh, cropParts } from './regions.js';
 import { store } from './store.js';
@@ -1070,8 +1071,7 @@ async function newNote(folder, template) {
 function newNoteMenu(e) {
   const all = templateFiles();
   if (!all.length) { newNote(); return; }
-  const r = e.currentTarget.getBoundingClientRect();
-  contextMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.bottom + 4 }, [
+  buttonMenu(e.currentTarget, [
     { label: 'Blank note', run: () => newNote() },
     { label: 'Board (a quick drawing)', run: () => newBoard() },
     '-',
@@ -1753,16 +1753,17 @@ function renderTabs() {
       // The middle button closes the tab pressed (on its release, in the bar: see bar.onmouseup).
       onmousedown: (e) => { if (e.button === 1) { e.preventDefault(); midTab = t.id; } },
       oncontextmenu: (e) => contextMenu(e, [
-        { label: S.groups.length > 1 ? 'Move to other pane' : 'Open to the side', run: () => moveTab(t, t.group === 0 ? 1 : 0) },
-        isDoc(t) && !loose ? { label: 'Rename / move file…', run: () => renameItem(t.path) } : null,
-        t.kind === 'file' && isNote(t.path) && !loose ? { label: 'Open in the meeting room', run: () => openRoom(t.path, { group: t.group }) } : null,
-        '-',
-        { label: 'Close', run: () => closeTab(t.id) },
+        { label: 'Close', key: kbd('close-tab'), run: () => closeTab(t.id) },
         { label: 'Close others', run: () => closeTabs(S.tabs.filter((x) => x.group === t.group && x !== t)) },
         { label: 'Close to the right', run: () => { const row = S.tabs.filter((x) => x.group === t.group); closeTabs(row.slice(row.indexOf(t) + 1)); } },
         { label: 'Close all', run: () => closeTabs(S.tabs.filter((x) => x.group === t.group)) },
-        canReopen() ? '-' : null,
         canReopen() ? { label: 'Reopen closed tab', key: kbd('reopen-tab'), run: reopenTab } : null,
+        '-',
+        ...(isDoc(t) && !loose ? [...copyPathItems(t.path), revealItem(t.path)] : []),
+        '-',
+        { label: S.groups.length > 1 ? 'Move to other pane' : 'Open to the side', run: () => moveTab(t, t.group === 0 ? 1 : 0) },
+        t.kind === 'file' && isNote(t.path) && !loose ? { label: 'Open in the meeting room', run: () => openRoom(t.path, { group: t.group }) } : null,
+        isDoc(t) && !loose ? { label: 'Rename / move file\u2026', key: kbd('rename'), run: () => renameItem(t.path) } : null,
       ]) },
     t.kind === 'review' ? h('span', { class: 'kind' }, '✦') : null,
     loose ? h('span', { class: 'kind loose-kind' }, '⇱') : null,
@@ -1969,7 +1970,7 @@ function renderContent(g = S.focus) {
     isNote(tab.path) ? h('button', { class: 'icon-btn', title: 'Graph: the notes around this one by their links', onclick: () => openGraph(tab.path) }, '\u2042') : null,
     h('button', { class: 'icon-btn', title: S.groups.length > 1 ? 'Move to the other pane' : withKey('Open to the side', 'split'), onclick: () => (S.groups.length > 1 ? moveTab(tab, tab.group === 0 ? 1 : 0) : splitRight()) }, '◫'),
     h('button', { class: 'icon-btn', title: withKey('Focus mode', 'focus'), onclick: toggleFocusMode }, '⛶'),
-    h('button', { class: 'icon-btn', title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); contextMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.right - 200, clientY: r.bottom + 4 }, [
+    h('button', { class: 'icon-btn', title: 'More actions', onclick: (e) => { buttonMenu(e.currentTarget, [
       { label: 'Rename / move…', key: kbd('rename'), run: () => renameItem(tab.path) },
       { label: 'Copy [[link]]', run: () => navigator.clipboard.writeText(`[[${stem(tab.path)}]]`).then(() => toast('Link copied')) },
       isNote(tab.path) ? { label: 'Copy for GitHub (flows as Mermaid)', run: () => copyWithMermaid(tab) } : null,
@@ -2359,7 +2360,7 @@ function canvasFor(tab) {
     onInkHover: (fig, num) => { const r = fig && calloutRange(tab, fig, num); tab.editor.setHints(r ? [r] : []); },
     onInkDot: (fig, num) => { const r = calloutRange(tab, fig, num); if (r) gotoOffset(tab, r[0], r[0], false); else toast(`No item ${num}. in a numbered list of this section to say what it is.`); },
     onInkColor: (at, color, pick) => contextMenu({ preventDefault() {}, stopPropagation() {}, clientX: at.x, clientY: at.y },
-      INK_COLORS.map((c, i) => ({ label: `${colorLabel(c)}${c === color ? ' ✓' : ''}`, swatch: INK[c], key: String(i + 1), hotkey: String(i + 1), run: () => pick(c) }))),
+      INK_COLORS.map((c, i) => ({ label: colorLabel(c), checked: c === color, swatch: INK[c], key: String(i + 1), hotkey: String(i + 1), run: () => pick(c) }))),
     // The box under the pointer: its mentions in the text, marked.
     onHover: (pre, id) => {
       const node = pre?.flowNodes?.find((n) => n.id === id);
@@ -2370,7 +2371,7 @@ function canvasFor(tab) {
     onStep: (pre, id) => gotoBox(tab, pre, id, false),
     tour: (prefer) => presentSteps(tab, prefer),
     wheelPans: () => S.settings.labWheelPans,
-    onExport: (btn) => { const r = btn.getBoundingClientRect(); contextMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.bottom + 4 }, pictureItems(() => Promise.resolve().then(() => canvasPicture(tab)))); },
+    onExport: (btn) => buttonMenu(btn, pictureItems(() => Promise.resolve().then(() => canvasPicture(tab)))),
   }));
 }
 
@@ -2804,7 +2805,7 @@ function shapeMenu(tab, pre, id, at) {
   const now = node.shape || 'box';
   const items = SHAPE_ITEMS.filter(([k]) => k !== 'decision' || node.text.endsWith('?'));
   contextMenu({ preventDefault() {}, stopPropagation() {}, clientX: pos.x, clientY: pos.y }, items.map(([k, label], i) => ({
-    label: `${label}${k === now ? ' ✓' : ''}`, key: String(i + 1), hotkey: String(i + 1),
+    label, checked: k === now, key: String(i + 1), hotkey: String(i + 1),
     run: () => editFlow(tab, pre, (src) => ({ text: setShape(src, node.text, k), select: node.text })),
   })));
 }
@@ -2887,9 +2888,9 @@ function colorMenu(tab, pre, id, at) {
   const pos = at || { x: r ? r.left + r.width / 2 : 200, y: r ? r.top + 60 : 200 };
   const paint = (c) => editFlow(tab, pre, (src) => ({ text: setColor(src, [node.text], c), select: node.text }));
   contextMenu({ preventDefault() {}, stopPropagation() {}, clientX: pos.x, clientY: pos.y }, [
-    ...COLOR_ITEMS.map((c, i) => ({ label: `${colorLabel(c)}${node.color === c ? ' ✓' : ''}`, swatch: COLORS[c], key: String(i + 1), hotkey: String(i + 1), run: () => paint(c) })),
+    ...COLOR_ITEMS.map((c, i) => ({ label: colorLabel(c), checked: node.color === c, swatch: COLORS[c], key: String(i + 1), hotkey: String(i + 1), run: () => paint(c) })),
     '-',
-    { label: `No colour${node.color ? '' : ' ✓'}`, swatch: null, key: '0', hotkey: '0', run: () => paint(null) },
+    { label: 'No colour', checked: !node.color, swatch: null, key: '0', hotkey: '0', run: () => paint(null) },
   ]);
 }
 
@@ -2927,7 +2928,7 @@ function cardMenu(tab, e, pre) {
   const way = FLOW_WAYS[pre.flowDirection] || 'down';
   contextMenu(e, [
     flow ? { label: 'New box', key: 'N', run: () => editFlow(tab, pre, (src) => { const name = freshName(src); return { text: addBox(src, name), select: name, rename: true }; }) } : null,
-    ...(flow ? ['down', 'right', 'left', 'up'].map((d) => ({ label: `Runs ${d}${d === way ? ' ✓' : ''}`, run: () => editFlow(tab, pre, (src) => ({ text: setDirection(src, d) })) })) : []),
+    ...(flow ? ['down', 'right', 'left', 'up'].map((d) => ({ label: `Runs ${d}`, checked: d === way, run: () => editFlow(tab, pre, (src) => ({ text: setDirection(src, d) })) })) : []),
     flow ? { label: 'Move to a note of its own…', run: () => moveFlowOut(tab, pre) } : null,
     from ? { label: `Open ${stem(from)}`, run: () => openFile(from) } : null,
     pre.dataset.board != null ? { label: 'Read it as a flow (below it)', run: () => sketchToFlowHere(tab, pre) } : null,
@@ -2958,7 +2959,6 @@ function ungroupHere(tab, pre, id) {
 // words; a box: a rectangle or an ellipse, filled or not. Their colour, or out.
 function inkMarkMenu(tab, e, fig, mark) {
   const set = (next) => inkEdit(tab, fig, { set: [mark.line, next] });
-  const tick = (on) => (on ? ' ✓' : '');
   const now = mark.style || 'straight';
   // On a sketch, the words in the box go along, into the room it has now
   // (where they were in the room it had, as near as they can be).
@@ -2973,12 +2973,12 @@ function inkMarkMenu(tab, e, fig, mark) {
     inkEdit(tab, fig, { sets: [[mark.line, next], ...words.map((w) => [w.line, { ...w, x: to(w.x, 'x'), y: to(w.y, 'y') }])] });
   };
   const items = mark.kind === 'box' ? [
-    { label: `Rectangle${tick(!mark.round)}`, run: () => shape(false) },
-    { label: `Ellipse${tick(mark.round)}`, run: () => shape(true) },
+    { label: 'Rectangle', checked: !mark.round, run: () => shape(false) },
+    { label: 'Ellipse', checked: !!mark.round, run: () => shape(true) },
     '-',
-    { label: `Filled${tick(mark.filled)}`, run: () => set({ ...mark, filled: !mark.filled }) },
+    { label: 'Filled', checked: !!mark.filled, run: () => set({ ...mark, filled: !mark.filled }) },
   ] : [
-    ...ARROW_STYLES.map((style) => ({ label: `${ARROW_KINDS[style][1]}${tick(style === now)}`, run: () => { if (style !== now) set({ ...mark, style, via: style === 'elbow' ? [] : mark.via }); } })),
+    ...ARROW_STYLES.map((style) => ({ label: ARROW_KINDS[style][1], checked: style === now, run: () => { if (style !== now) set({ ...mark, style, via: style === 'elbow' ? [] : mark.via }); } })),
     ...(now === 'elbow' && mark.via?.length ? [{ label: 'Route it again', run: () => set({ ...mark, via: [] }) }] : []),
     '-',
     { label: mark.label ? 'Change its words…' : 'Words on it…', run: () => tab.canvas?.ink.label(fig, mark) },
@@ -4317,30 +4317,133 @@ function openSettings({ keys = false, live = false } = {}) {
 
 // ------------------------------------------------------------------ file operations
 
+// A menu of the app's own, at the pointer (a right click; buttonMenu: below a
+// button). Items: { label, run, key (shown), hotkey (a key that runs it),
+// danger, checked (a tick column), swatch, items (a submenu) }, or '-' for a
+// line; empty ones are left out. Arrow keys, Enter and an item's hotkey work
+// from the keyboard; Esc, a click elsewhere, scrolling or
+// leaving the window closes it. The row or button it is for stays marked.
 function contextMenu(e, items) {
   e.preventDefault();
   e.stopPropagation();
-  document.querySelector('.ctx-menu')?.remove();
-  const menu = h('div', { class: 'ctx-menu', role: 'menu' }, items.filter(Boolean).map((it) => (it === '-'
-    ? h('div', { class: 'ctx-sep' })
-    : h('button', { class: `ctx-item${it.danger ? ' danger' : ''}`, onclick: () => { menu.remove(); it.run(); } }, h('span', {}, 'swatch' in it ? swatch(it.swatch) : null, it.label), it.key ? h('span', { class: 'ctx-key' }, it.key) : null))));
-  document.body.append(menu);
-  const r = menu.getBoundingClientRect();
-  menu.style.left = `${Math.min(e.clientX, innerWidth - r.width - 6)}px`;
-  menu.style.top = `${Math.min(e.clientY, innerHeight - r.height - 6)}px`;
-  const close = (ev) => { if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener('mousedown', close, true); } };
-  setTimeout(() => document.addEventListener('mousedown', close, true), 0);
-  // Esc closes it; an item's `hotkey` runs it.
-  document.addEventListener('keydown', function esc(ev) {
-    if (!menu.isConnected) { document.removeEventListener('keydown', esc, true); return; }
-    const it = items.find((x) => x && x !== '-' && x.hotkey === ev.key);
-    if (ev.key !== 'Escape' && !it) return;
+  const at = { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY };
+  const target = e.currentTarget?.matches?.(MENU_TARGETS) ? e.currentTarget : null;
+  openMenu(items, at, target);
+}
+const MENU_TARGETS = '.tree-row, .tab';
+
+// (A second press on the button closes it, as the press that closed it is
+// followed by its click.)
+function buttonMenu(btn, items) {
+  if (performance.now() - (btn.menuShut || 0) < 600) return;
+  const r = btn.getBoundingClientRect();
+  openMenu(items, { left: r.left, right: r.right, top: r.top - 4, bottom: r.bottom + 4 }, btn);
+}
+
+function openMenu(items, anchor, target = null) {
+  document.querySelector('.ctx-menu')?.closeAll();
+  const stack = []; // the menu, then each submenu open from the one before
+  const isIn = (node) => stack.some((lv) => lv.el.contains(node));
+  const setActive = (lv, i) => {
+    lv.active = i;
+    [...lv.el.children].forEach((b, k) => b.classList.toggle('active', k === i));
+  };
+  const closeSub = (lv) => {
+    clearTimeout(lv.timer);
+    if (!lv.sub) return;
+    closeSub(lv.sub);
+    lv.sub.el.remove();
+    stack.splice(stack.indexOf(lv.sub), 1);
+    lv.sub = null;
+  };
+  const openSub = (lv, i, first) => {
+    closeSub(lv);
+    lv.sub = level(lv.items[i].items, lv.el.children[i].getBoundingClientRect(), { side: true });
+    lv.sub.from = i;
+    if (first) setActive(lv.sub, stepItem(lv.sub.items, -1, 1));
+  };
+  const pick = (lv, i) => {
+    const it = lv.items[i];
+    if (it.items) { openSub(lv, i, false); return; }
+    closeAll();
+    it.run();
+  };
+  // The pointer on an item: it is the one; a submenu opens (or the other
+  // one closes) after a moment, so a pointer on its way to it may cross others.
+  const hover = (lv, i) => {
+    const up = stack[stack.indexOf(lv) - 1];
+    if (up) clearTimeout(up.timer);
+    setActive(lv, i);
+    clearTimeout(lv.timer);
+    if (lv.sub?.from === i) return;
+    lv.timer = setTimeout(() => (lv.items[i].items ? openSub(lv, i, false) : closeSub(lv)), 180);
+  };
+  function level(list, at, place) {
+    const shown = tidyItems(list);
+    const checks = shown.some((it) => it !== '-' && 'checked' in it);
+    const lv = { items: shown, active: -1, sub: null, timer: 0 };
+    lv.el = h('div', { class: `ctx-menu${checks ? ' ctx-checks' : ''}`, role: 'menu', onmouseleave: () => { if (!lv.sub) setActive(lv, -1); } },
+      shown.map((it, i) => (it === '-' ? h('div', { class: 'ctx-sep', role: 'separator' }) : h('button', {
+        class: `ctx-item${it.danger ? ' danger' : ''}`, role: checks ? 'menuitemcheckbox' : 'menuitem', tabindex: '-1',
+        'aria-checked': checks ? String(!!it.checked) : null, 'aria-haspopup': it.items ? 'menu' : null,
+        onmouseenter: () => hover(lv, i), onclick: () => pick(lv, i),
+      },
+      checks ? h('span', { class: 'ctx-check' }, it.checked ? '\u2713' : '') : null,
+      h('span', { class: 'ctx-label' }, 'swatch' in it ? swatch(it.swatch) : null, it.label),
+      it.items ? h('span', { class: 'ctx-key ctx-more' }, '\u203a') : it.key ? h('span', { class: 'ctx-key' }, it.key) : null))));
+    document.body.append(lv.el);
+    const r = lv.el.getBoundingClientRect();
+    const p = placeMenu(at, { w: r.width, h: r.height }, { w: innerWidth, h: innerHeight }, place);
+    lv.el.style.left = `${p.left}px`;
+    lv.el.style.top = `${p.top}px`;
+    stack.push(lv);
+    return lv;
+  }
+  // The keys that move in a menu (and an item's hotkey) stay with it; any
+  // other goes where it was going (a box's C, a shortcut), and the menu away.
+  const keys = (ev) => {
+    if (['Shift', 'Control', 'Alt', 'Meta'].includes(ev.key)) return;
+    const lv = stack[stack.length - 1];
+    const up = stack[stack.length - 2];
+    const it = lv.items[lv.active];
+    const hot = ev.metaKey || ev.ctrlKey ? -1 : lv.items.findIndex((x) => x !== '-' && x.hotkey === ev.key);
+    const move = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
+    const ends = { Home: 1, End: -1 }[ev.key];
+    if (hot >= 0) pick(lv, hot);
+    else if (move) setActive(lv, stepItem(lv.items, lv.active, move));
+    else if (ends) setActive(lv, stepItem(lv.items, -1, ends));
+    else if (ev.key === 'ArrowRight' && it?.items) openSub(lv, lv.active, true);
+    else if ((ev.key === 'ArrowLeft' || ev.key === 'Escape') && up) closeSub(up);
+    else if (ev.key === 'Escape') closeAll();
+    else if ((ev.key === 'Enter' || ev.key === ' ') && it) pick(lv, lv.active);
+    else if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') { closeAll(); return; }
     ev.preventDefault();
     ev.stopPropagation();
-    menu.remove();
-    document.removeEventListener('keydown', esc, true);
-    it?.run();
-  }, true);
+  };
+  const outside = (ev) => {
+    if (isIn(ev.target)) return;
+    if (target?.contains(ev.target)) target.menuShut = performance.now();
+    closeAll();
+  };
+  function closeAll() {
+    if (!stack.length) return;
+    closeSub(stack[0]);
+    stack.pop().el.remove();
+    target?.classList.remove('ctx-target');
+    document.removeEventListener('keydown', keys, true);
+    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('scroll', outside, true);
+    removeEventListener('blur', closeAll);
+    removeEventListener('resize', closeAll);
+  }
+  level(items, anchor, {}).el.closeAll = closeAll;
+  target?.classList.add('ctx-target');
+  document.addEventListener('keydown', keys, true);
+  // (After this click: the press that opened a button's menu is not outside.)
+  setTimeout(() => { if (stack.length) document.addEventListener('mousedown', outside, true); }, 0);
+  document.addEventListener('scroll', outside, true);
+  addEventListener('blur', closeAll);
+  addEventListener('resize', closeAll);
 }
 
 // A colour's dot in a menu ([fill, outline], or null: no colour).
@@ -4358,46 +4461,62 @@ function fullPath(rel) {
   return win ? p.replace(/\//g, '\\') : p;
 }
 
+// A file's or folder's path to copy: from the root of the disk, and from the
+// workspace (the workspace itself has only the first).
+function copyPathItems(rel) {
+  const copy = (text) => navigator.clipboard.writeText(text).then(() => toast(`Copied: ${text}`));
+  return [
+    S.info?.root ? { label: 'Copy path', run: () => copy(rel ? fullPath(rel) : String(S.info.root)) } : null,
+    rel ? { label: 'Copy relative path', run: () => copy(rel) } : null,
+  ];
+}
+
 function fileMenu(e, f) {
   contextMenu(e, [
     { label: 'Open', run: () => openFile(f.path) },
     f.note ? { label: 'Open to the side', key: `${MOD}click`, run: () => openFile(f.path, { side: true }) } : null,
-    f.note ? { label: 'Copy [[link]]', run: () => navigator.clipboard.writeText(`[[${stem(f.path)}]]`).then(() => toast('Link copied')) } : null,
     f.note && isNote(f.path) ? { label: 'Open in the meeting room', run: () => openRoom(f.path) } : null,
-    { label: 'Copy path (in the workspace)', run: () => navigator.clipboard.writeText(f.path).then(() => toast(`Copied: ${f.path}`)) },
-    S.info?.root ? { label: 'Copy full path', run: () => { const p = fullPath(f.path); navigator.clipboard.writeText(p).then(() => toast(`Copied: ${p}`)); } } : null,
-    revealItem(f.path),
+    '-',
     { label: isBookmarked(f.path) ? 'Remove bookmark' : 'Bookmark', run: () => toggleBookmark(f.path) },
-    { label: 'Dired: its folder as text…', run: () => openDired(dirname(f.path), f.path) },
+    f.note ? { label: 'Copy [[link]]', run: () => navigator.clipboard.writeText(`[[${stem(f.path)}]]`).then(() => toast('Link copied')) } : null,
+    ...copyPathItems(f.path),
+    '-',
+    revealItem(f.path),
+    { label: 'Dired: its folder as text\u2026', run: () => openDired(dirname(f.path), f.path) },
     '-',
     { label: 'Duplicate', run: () => duplicateItem(f.path) },
-    { label: 'Rename / move…', key: 'F2', run: () => renameItem(f.path) },
+    { label: 'Rename / move\u2026', key: 'F2', run: () => renameItem(f.path) },
     { label: 'Delete', danger: true, run: () => deleteItem(f.path) },
   ]);
 }
 
 function folderMenu(e, dir) {
   contextMenu(e, [
-    { label: 'New note here…', run: () => newNote(dir) },
-    { label: 'New note from template here…', run: () => pickTemplate((t) => newNote(dir, t)) },
-    { label: 'New folder here…', run: () => newFolder(dir) },
-    { label: 'New drawing here…', run: () => newDrawing(dir) },
-    { label: 'New board here (quick drawing)…', run: () => newBoard(dir) },
-    { label: 'New desk here…', run: () => newDesk(dir) },
+    { label: 'New note\u2026', run: () => newNote(dir) },
+    { label: 'New folder\u2026', run: () => newFolder(dir) },
+    { label: 'New', items: [
+      { label: 'Note from a template\u2026', run: () => pickTemplate((t) => newNote(dir, t)) },
+      { label: 'Drawing\u2026', run: () => newDrawing(dir) },
+      { label: 'Board (a quick drawing)\u2026', run: () => newBoard(dir) },
+      { label: 'Desk\u2026', run: () => newDesk(dir) },
+      { label: 'Mermaid diagram\u2026', run: () => newMermaidFile(dir) },
+    ] },
+    { label: 'Meeting room', items: [
+      { label: 'Start a meeting\u2026', run: () => startRoom('meeting', dir) },
+      { label: 'Start a lecture\u2026', run: () => startRoom('lecture', dir) },
+      { label: 'Take notes\u2026', run: () => startRoom('note-taking', dir) },
+    ] },
+    '-',
     // (Always there: with Labs off, pressing it offers to turn them on.)
-    dir ? { label: 'Talk through its notes (review)…', run: lab('Review', () => reviewFolder(dir)) } : null,
-    { label: 'Start a meeting here…', run: () => startRoom('meeting', dir) },
-    { label: 'Start a lecture here…', run: () => startRoom('lecture', dir) },
-    { label: 'Take notes here (meeting room)…', run: () => startRoom('note-taking', dir) },
-    { label: 'New Mermaid diagram here…', run: () => newMermaidFile(dir) },
+    dir ? { label: 'Talk through its notes (review)\u2026', run: lab('Review', () => reviewFolder(dir)) } : null,
     { label: dir ? 'Find links for its notes (Claude)\u2026' : 'Find links for all notes (Claude)\u2026', run: () => findLinksIn(dir) },
     { label: dir ? 'Copy its comments for an agent' : 'Copy all comments for an agent', run: () => copyFolderComments(dir) },
-    dir ? { label: 'Copy path (in the workspace)', run: () => navigator.clipboard.writeText(dir).then(() => toast(`Copied: ${dir}`)) } : null,
-    S.info?.root ? { label: 'Copy full path', run: () => { const p = dir ? fullPath(dir) : String(S.info.root); navigator.clipboard.writeText(p).then(() => toast(`Copied: ${p}`)); } } : null,
+    '-',
+    ...copyPathItems(dir),
     revealItem(dir),
-    { label: 'Dired: edit as text…', run: () => openDired(dir) },
-    dir ? '-' : null,
-    dir ? { label: 'Rename / move…', run: () => renameItem(dir, true) } : null,
+    { label: 'Dired: edit as text\u2026', run: () => openDired(dir) },
+    '-',
+    dir ? { label: 'Rename / move\u2026', run: () => renameItem(dir, true) } : null,
     dir ? { label: 'Delete folder', danger: true, run: () => deleteItem(dir, true) } : null,
   ]);
 }
@@ -4714,7 +4833,7 @@ function drawingView(tab, c) {
     h('button', { class: 'icon-btn', title: 'Present: full screen, a frame at a time (its frames are the pages)', onclick: () => presentDrawing(tab) }, '▶'),
     h('button', { class: 'icon-btn', title: 'Copy as image (PNG) — the selection, or the whole drawing (⇧⌥C)', onclick: () => copyPicture(drawingPicture(tab)) }, '⧉'),
     h('button', { class: 'icon-btn', title: S.groups.length > 1 ? 'Move to the other pane' : withKey('Open to the side', 'split'), onclick: () => (S.groups.length > 1 ? moveTab(tab, tab.group === 0 ? 1 : 0) : splitRight()) }, '◫'),
-    h('button', { class: 'icon-btn', title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); contextMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.right - 200, clientY: r.bottom + 4 }, [
+    h('button', { class: 'icon-btn', title: 'More actions', onclick: (e) => { buttonMenu(e.currentTarget, [
       { label: 'Copy as PNG', key: '⇧⌥C', run: () => copyPicture(drawingPicture(tab)) },
       { label: 'Copy as SVG', run: () => copyPicture(drawingPicture(tab), 'svg') },
       { label: 'Save as PNG…', run: () => savePicture(drawingPicture(tab)) },
@@ -4988,7 +5107,7 @@ function boardView(tab, c) {
     h('button', { class: 'icon-btn', title: withKey('Copy as an image \u2014 the selected boxes, or all of it', 'copy-drawing'), onclick: () => tab.boardView && copyPicture(boardPicture(tab)) }, '\u29c9'),
     h('button', { class: 'icon-btn', title: 'All of it in view (\u21e71)', onclick: () => tab.boardView?.fit() }, '\u2922'),
     h('button', { class: 'icon-btn', title: S.groups.length > 1 ? 'Move to the other pane' : withKey('Open to the side', 'split'), onclick: () => (S.groups.length > 1 ? moveTab(tab, tab.group === 0 ? 1 : 0) : splitRight()) }, '◫'),
-    h('button', { class: 'icon-btn', title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); contextMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.right - 200, clientY: r.bottom + 4 }, [
+    h('button', { class: 'icon-btn', title: 'More actions', onclick: (e) => { buttonMenu(e.currentTarget, [
       { label: 'Present (from the selected box)', run: () => tab.boardView?.present() },
       { label: 'Copy as image', run: () => tab.boardView && copyPicture(boardPicture(tab)) },
       { label: 'Copy as SVG', run: () => tab.boardView && copyPicture(boardPicture(tab), 'svg') },
@@ -5174,7 +5293,7 @@ function deskView(tab, c) {
     h('span', { class: 'badge', title: 'A JSON Canvas: Obsidian opens it too' }, 'Desk'),
     h('button', { class: 'icon-btn', title: 'All the cards in view (z)', onclick: () => tab.deskView?.fit() }, '⤢'),
     h('button', { class: 'icon-btn', title: S.groups.length > 1 ? 'Move to the other pane' : withKey('Open to the side', 'split'), onclick: () => (S.groups.length > 1 ? moveTab(tab, tab.group === 0 ? 1 : 0) : splitRight()) }, '◫'),
-    h('button', { class: 'icon-btn', title: 'More actions', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); contextMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.right - 200, clientY: r.bottom + 4 }, [
+    h('button', { class: 'icon-btn', title: 'More actions', onclick: (e) => { buttonMenu(e.currentTarget, [
       { label: 'Open as text (JSON)', run: () => openDrawingAsText(tab) },
       revealItem(tab.path),
       '-',
