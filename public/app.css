@@ -173,6 +173,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--border);
 .md h1 { font-size: 1.8em; margin-top: .2em; } .md h2 { font-size: 1.4em; border-bottom: 1px solid var(--border); padding-bottom: .2em; } .md h3 { font-size: 1.15em; }
 .md p, .md ul, .md ol, .md blockquote, .md pre, .md table { margin: 0 0 1em; }
 .md ul, .md ol { padding-left: 1.6em; }
+.md li > ul, .md li > ol { margin-bottom: 0; }
 .md li.task-item { list-style: none; margin-left: -1.3em; }
 .md input.task { margin: 0 4px 0 0; vertical-align: -1px; cursor: pointer; accent-color: var(--accent); }
 .md li.task-item:has(input:checked) > span { color: var(--fg-faint); text-decoration: line-through; }
