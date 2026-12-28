@@ -712,6 +712,8 @@ ipcMain.on('desktop:reveal', (e, rel) => {
   if (fs.existsSync(abs)) shell.showItemInFolder(abs);
 });
 ipcMain.on('desktop:close-window', (e) => { viewFrom(e)?.win.close(); });
+const EDITS = new Set(['cut', 'copy', 'paste', 'selectAll']);
+ipcMain.on('desktop:edit', (e, what) => { if (viewFrom(e) && EDITS.has(what)) e.sender[what](); });
 ipcMain.on('desktop:ui-ready', (e) => { if (viewFrom(e)) appStarted(); });
 ipcMain.on('desktop:background', (e, color) => {
   if (!viewFrom(e) || !/^#[0-9a-f]{6}$/i.test(color) || color === config.background) return;

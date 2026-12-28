@@ -258,7 +258,7 @@ Quick keys for a meeting:
 |---|---|
 | ⌘⇧X (⌥X p d) | strike the selection, or the line you're on and go to the next; again: unstrike |
 | ⌘⌥R (⌥X p r) | replace: strike the selection (or the word) and type the new words after it |
-| ⌘⌥M (⌥X p c) | a comment on the selection (or the line) in the margin; on a comment: a reply. In the preview: on the words picked there |
+| ⌘⌥M (⌥X p c) | a comment on the selection (or the line) in the margin; on a comment: a reply. In the preview: on the words picked there. Or right-click › **Comment…**, in the editor or the preview (the same comments either way) |
 | ⌘⇧C (⌥X p l) | the comments view: all of this note's comments, to copy for an agent (⌥X p y copies them) |
 | ⌥X p n / p N | next / previous comment |
 | ⌥X p x | resolve the comment you're on (Undo in the message); ⌥X p h shows the resolved ones |

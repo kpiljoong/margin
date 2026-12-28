@@ -2037,6 +2037,7 @@ function editorFor(tab) {
   ed.ta.addEventListener('mousemove', (e) => editorLinkHover(e, ed, tab));
   ed.ta.addEventListener('click', (e) => editorLinkClick(e, ed, tab));
   ed.ta.addEventListener('mouseleave', () => { if (linkPop.el || linkPop.timer) leaveLinkPreview(); });
+  ed.ta.addEventListener('contextmenu', (e) => editorMenu(e, tab));
   // In a meeting with the rail: a line typed as "! …", "? …" or "[] …" is a
   // decision, a question or a to-do once it ends.
   ed.ta.addEventListener('input', (e) => { if (/^insert(LineBreak|Paragraph)$/.test(e.inputType) && railOn(tab)) meetTyped(tab); });
@@ -4382,7 +4383,8 @@ function openMenu(items, anchor, target = null) {
     const shown = tidyItems(list);
     const checks = shown.some((it) => it !== '-' && 'checked' in it);
     const lv = { items: shown, active: -1, sub: null, timer: 0 };
-    lv.el = h('div', { class: `ctx-menu${checks ? ' ctx-checks' : ''}`, role: 'menu', onmouseleave: () => { if (!lv.sub) setActive(lv, -1); } },
+    // (A press on it leaves the focus where it was: a paste goes into the editor.)
+    lv.el = h('div', { class: `ctx-menu${checks ? ' ctx-checks' : ''}`, role: 'menu', onmousedown: (ev) => ev.preventDefault(), onmouseleave: () => { if (!lv.sub) setActive(lv, -1); } },
       shown.map((it, i) => (it === '-' ? h('div', { class: 'ctx-sep', role: 'separator' }) : h('button', {
         class: `ctx-item${it.danger ? ' danger' : ''}`, role: checks ? 'menuitemcheckbox' : 'menuitem', tabindex: '-1',
         'aria-checked': checks ? String(!!it.checked) : null, 'aria-haspopup': it.items ? 'menu' : null,
@@ -9967,6 +9969,24 @@ function commentsPanel() {
 // A right click in the preview: on words picked, a comment on them (and
 // copy); on the words of a comment, that comment. A picture has its own
 // menu (below); elsewhere the system's.
+// A right click in a note's editor: a comment there (as ⌘⌥M: on the words
+// picked, else on the line), then cut, copy and paste as the Edit menu does
+// them. (In a browser, or an older app that can't, its own menu.)
+function editorMenu(e, tab) {
+  if (!desktop?.editText) return;
+  const ed = tab.editor;
+  const picked = ed.selectionStart !== ed.selectionEnd;
+  contextMenu(e, [
+    isNote(tab.path) ? { label: picked ? 'Comment on these words\u2026' : 'Comment\u2026', key: kbd('comment'), run: () => commentHere(tab) } : null,
+    '-',
+    picked ? { label: 'Cut', key: `${MOD}X`, run: () => desktop.editText('cut') } : null,
+    picked ? { label: 'Copy', key: `${MOD}C`, run: () => desktop.editText('copy') } : null,
+    { label: 'Paste', key: `${MOD}V`, run: () => desktop.editText('paste') },
+    '-',
+    { label: 'Select all', key: `${MOD}A`, run: () => desktop.editText('selectAll') },
+  ]);
+}
+
 function previewMenu(e, tab) {
   if (previewPicture(e.target) || e.target.closest('.pv-note') || !isNote(tab.path)) return;
   const pick = !tab.editor?.tracking && previewPick(tab);
